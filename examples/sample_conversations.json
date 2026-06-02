@@ -1,0 +1,51 @@
+{
+  "conversations": [
+    {
+      "id": "conv_project_001",
+      "title": "Planning Chat Annual",
+      "platform": "deepseek",
+      "messages": [
+        {
+          "role": "user",
+          "content": "I want to build an open source project that summarizes my AI chats into an annual report.",
+          "created_at": "2026-01-15T10:30:00"
+        },
+        {
+          "role": "assistant",
+          "content": "Start with a local-first importer, normalized message schema, analytics layer, and Markdown report generator.",
+          "created_at": "2026-01-15T10:31:00",
+          "model": "deepseek-chat"
+        },
+        {
+          "role": "user",
+          "content": "What should the first version avoid?",
+          "created_at": "2026-01-15T10:35:00"
+        },
+        {
+          "role": "assistant",
+          "content": "Avoid brittle website scraping and storing tokens. Prefer official exports and explicit consent.",
+          "created_at": "2026-01-15T10:36:00",
+          "model": "deepseek-chat"
+        }
+      ]
+    },
+    {
+      "id": "conv_learning_001",
+      "title": "Learning Python packaging",
+      "platform": "chatgpt",
+      "messages": [
+        {
+          "role": "user",
+          "content": "How do I make a Python CLI installable?",
+          "created_at": "2026-02-02T20:05:00"
+        },
+        {
+          "role": "assistant",
+          "content": "Use pyproject.toml with a project.scripts entry point, then install with pip install -e .",
+          "created_at": "2026-02-02T20:06:00",
+          "model": "gpt"
+        }
+      ]
+    }
+  ]
+}
