@@ -1,4 +1,4 @@
-# Roadmap
+﻿# Roadmap
 
 ## V0: Local Report MVP
 
@@ -9,12 +9,20 @@
 - Render a Markdown annual report.
 - Support optional OpenAI-compatible summary from aggregate stats.
 
+## V0.2: Wrapped-Style Report
+
+- Generate a self-contained HTML report.
+- Add SVG charts and share-card styling.
+- Add high scores such as busiest day and longest conversation.
+- Generate structured LLM insights.
+- Add explicit sampled-content opt-in for deeper LLM analysis.
+
 ## V1: Better Reports
 
 - More expressive report sections.
 - Topic clustering.
 - Timeline and seasonality views.
-- Export to HTML.
+- Export to static asset bundles.
 - Shareable privacy-preserving cards.
 
 ## V2: Provider Connectors

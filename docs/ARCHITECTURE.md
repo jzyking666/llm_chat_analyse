@@ -1,10 +1,10 @@
-# Architecture
+﻿# Architecture
 
 Chat Annual is built as a small pipeline:
 
 ```text
 source archive -> connector -> normalized JSONL -> analyzer -> report renderer
-                                             \-> optional LLM summary
+                                             \-> optional LLM insight generator
 ```
 
 ## Components
@@ -13,8 +13,9 @@ source archive -> connector -> normalized JSONL -> analyzer -> report renderer
 - `models`: Shared dataclasses for conversations and messages.
 - `store`: Local JSONL persistence.
 - `analyzer`: Deterministic local analytics.
-- `llm`: Optional OpenAI-compatible summarization.
+- `llm`: Optional OpenAI-compatible structured insight generation.
 - `report`: Markdown rendering.
+- `html_report`: Self-contained Wrapped-style HTML rendering with inline SVG.
 - `cli`: User-facing command-line interface.
 
 ## Normalized Message
@@ -37,6 +38,25 @@ Every imported message becomes:
 ```
 
 This lets future connectors plug into the same analyzer without report changes.
+
+## LLM Insight Modes
+
+The CLI supports two LLM modes:
+
+1. Aggregate-only: `--use-llm` sends deterministic analytics only.
+2. Sampled-content: `--use-llm --llm-include-content` sends aggregate analytics
+   plus sampled, truncated, redacted message excerpts.
+
+The LLM is asked to return structured JSON with:
+
+- Annual title and tagline.
+- Narrative summary.
+- Persona label.
+- Themes.
+- Achievements.
+- Surprising patterns.
+- Recommendations.
+- Share-card copy.
 
 ## Safety Boundary
 
