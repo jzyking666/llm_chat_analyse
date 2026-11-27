@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..models import Conversation, Message, normalize_content, stable_id
+from ..models import Conversation, Message, normalize_content, stable_id, normalize_role, ROLE_ALIASES
 from .base import Connector
 
 
@@ -17,13 +17,13 @@ class GenericJsonConnector(Connector):
         if not super().can_handle(path):
             return False
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return False
         return not _looks_like_chatgpt_export(data)
 
     def import_path(self, path: Path) -> list[Conversation]:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         raw_conversations = _extract_conversation_items(data)
         if raw_conversations is None:
             messages = _extract_message_items(data)
@@ -63,7 +63,7 @@ def _conversation_from_item(path: Path, item: Any, index: int) -> Conversation:
 
     platform = str(item.get("platform") or item.get("provider") or "unknown")
     title = str(item.get("title") or item.get("name") or f"Conversation {index + 1}")
-    conversation_id = str(item.get("id") or item.get("conversation_id") or stable_id(path, index, title))
+    conversation_id = str(item.get("id") or item.get("conversation_id") or stable_id(platform, title, json.dumps(item.get("messages"), ensure_ascii=False, sort_keys=True)))
     conversation = Conversation(
         id=conversation_id,
         title=title,
@@ -74,11 +74,12 @@ def _conversation_from_item(path: Path, item: Any, index: int) -> Conversation:
     for message in item.get("messages") or []:
         if isinstance(message, dict):
             conversation.add_message(
-                role=str(message.get("role") or message.get("author") or message.get("sender") or "user"),
+                role=_message_role(message),
                 content=_message_content(message),
                 created_at=message.get("created_at") or message.get("timestamp") or message.get("time") or message.get("date"),
                 model=message.get("model"),
-                metadata={key: value for key, value in message.items() if key not in _MESSAGE_KEYS},
+                metadata=_message_metadata(message),
+                id=str(message['id']) if message.get('id') else None,
             )
     return conversation
 
@@ -86,7 +87,7 @@ def _conversation_from_item(path: Path, item: Any, index: int) -> Conversation:
 def _conversation_from_messages(path: Path, messages: list[Any]) -> Conversation:
     title = path.stem
     conversation = Conversation(
-        id=stable_id(path, title),
+        id=stable_id("generic", json.dumps(messages, ensure_ascii=False, sort_keys=True)),
         title=title,
         platform="unknown",
         source_path=str(path),
@@ -95,18 +96,39 @@ def _conversation_from_messages(path: Path, messages: list[Any]) -> Conversation
         if isinstance(message, dict):
             conversation.messages.append(
                 Message(
-                    conversation_id=conversation.id,
+                    id=str(message.get('id') or stable_id(conversation.id, len(conversation.messages), _message_content(message))),
+                    conversation_id=str(message.get('conversation_id') or conversation.id),
                     platform=str(message.get("platform") or "unknown"),
-                    role=str(message.get("role") or message.get("author") or message.get("sender") or "user"),
+                    role=_message_role(message),
                     content=_message_content(message),
                     created_at=message.get("created_at") or message.get("timestamp") or message.get("time") or message.get("date"),
                     model=message.get("model"),
                     title=title,
                     source_path=str(path),
-                    metadata={key: value for key, value in message.items() if key not in _MESSAGE_KEYS},
+                    metadata=_message_metadata(message),
                 )
             )
     return conversation
+
+
+def _raw_role(message):
+    value=message.get('role') or message.get('author') or message.get('sender')
+    return value.get('role') if isinstance(value,dict) else value
+
+
+def _message_role(message):
+    role=_raw_role(message)
+    if not role: return 'user'
+    if str(role).strip().lower() not in {'user','assistant','system','tool',*ROLE_ALIASES}:
+        raise ValueError('通用 JSON 出现未知角色，请配置字段映射和 role_map')
+    return normalize_role(role)
+
+
+def _message_metadata(message):
+    metadata=dict(message.get('metadata') or {})
+    metadata.update({key:value for key,value in message.items() if key not in _MESSAGE_KEYS})
+    if not _raw_role(message): metadata['role_inferred']=True
+    return metadata
 
 
 def _message_content(message: dict[str, Any]) -> str:
@@ -117,6 +139,7 @@ def _message_content(message: dict[str, Any]) -> str:
 
 
 _MESSAGE_KEYS = {
+    "metadata",
     "role",
     "author",
     "sender",

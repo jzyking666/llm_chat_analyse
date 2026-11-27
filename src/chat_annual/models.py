@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
+import re
 
 
 ROLE_ALIASES = {
@@ -32,10 +33,13 @@ def parse_datetime(value: Any) -> datetime | None:
     if value in (None, ""):
         return None
     if isinstance(value, datetime):
-        return value
+        return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+    if isinstance(value, str) and re.fullmatch(r'-?\d+(?:\.\d+)?', value.strip()):
+        value = float(value.strip())
     if isinstance(value, (int, float)):
         try:
-            return datetime.fromtimestamp(float(value), tz=timezone.utc).replace(tzinfo=None)
+            seconds = float(value) / 1000 if abs(float(value)) >= 100_000_000_000 else float(value)
+            return datetime.fromtimestamp(seconds, tz=timezone.utc).replace(tzinfo=None)
         except (OSError, OverflowError, ValueError):
             return None
     text = str(value).strip()
@@ -89,7 +93,7 @@ class Message:
                 self.conversation_id,
                 self.role,
                 self.created_at,
-                self.content[:500],
+                self.content,
             )
 
     def to_dict(self) -> dict[str, Any]:
@@ -138,12 +142,14 @@ class Conversation:
         created_at: Any = None,
         model: str | None = None,
         metadata: dict[str, Any] | None = None,
+        id: str | None = None,
     ) -> None:
         text = normalize_content(content)
         if not text:
             return
         self.messages.append(
             Message(
+                id=id or stable_id(self.platform, self.id, len(self.messages), role, text),
                 conversation_id=self.id,
                 platform=self.platform,
                 role=role,

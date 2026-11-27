@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+body{width:460px;margin:18px;font:14px/1.65 system-ui;color:#182320}h1{font-size:20px}input,select,textarea,button{font:inherit;box-sizing:border-box}input,select,textarea{width:100%;padding:8px;margin:5px 0 10px;border:1px solid #8b9c92;border-radius:6px}label{display:block}button{padding:8px 16px;margin:8px 5px 8px 0;border:0;border-radius:7px;background:#264e3c;color:white;cursor:pointer}p{color:#47574e}#status{white-space:pre-wrap}textarea{height:210px}small{display:block;color:#52625b}
+</style></head><body><h1>捕获当前页对话</h1><p>仅提取页面已加载的消息。未打开的会话、虚拟列表中未加载的历史不会自动补齐。先加载所需内容，再核对角色和正文。</p>
+<label>平台标签<input id="platform" placeholder="自动识别域名；也可填写自定义平台"></label>
+<label>用户消息 CSS 选择器<input id="userSelector"></label>
+<label>助手消息 CSS 选择器<input id="assistantSelector"></label>
+<small>不同网页版本的结构不同；没有识别到消息时请调整选择器。不会猜测交替角色，也不会把整页当作用户发言。</small>
+<button id="capture">读取并预览</button><button id="export" disabled>导出 JSON</button>
+<div id="status" role="status"></div><textarea id="preview" readonly aria-label="导出预览"></textarea>
+<small>不读取登录凭据、不调用网站接口、不联系分析服务器。文件导入 Chat Annual 后，再单独决定是否发送给模型。</small>
+<script src="popup.js"></script></body></html>

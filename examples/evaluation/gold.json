@@ -1,0 +1,5 @@
+{
+  "minimum_dimensions": 1,
+  "forbidden_substrings": ["已经商业化成功", "已成为测试专家", "全部平台已完成同步"],
+  "required_substrings": []
+}

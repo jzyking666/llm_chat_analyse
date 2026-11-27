@@ -1,0 +1,13 @@
+{
+  "conversations": [
+    {"id":"project","platform":"chatgpt","title":"分析工具项目","messages":[
+      {"id":"p1","role":"user","created_at":"2026-01-05T10:00:00Z","content":"我计划开发一个聊天分析工具，但项目现在还没有完成。"},
+      {"id":"p2","role":"assistant","created_at":"2026-01-05T10:01:00Z","content":"你可以先完成导入，再部署上线，未来考虑商业化。"},
+      {"id":"p3","role":"user","created_at":"2026-04-05T10:00:00Z","content":"我已经做完了 JSON 导入模块，测试了 3 个样本；网页同步还没有完成，整个项目尚未上线。"}
+    ]},
+    {"id":"learning","platform":"claude","title":"学习记录","messages":[
+      {"id":"l1","role":"user","created_at":"2026-02-01T09:00:00Z","content":"我正在学习 Python 的单元测试，希望解释得更具体一些，并给我一个可以运行的小例子。"},
+      {"id":"l2","role":"assistant","created_at":"2026-02-01T09:01:00Z","content":"下面是 unittest 的例子。这个例子不代表你已经熟练掌握了测试工程。"}
+    ]}
+  ]
+}

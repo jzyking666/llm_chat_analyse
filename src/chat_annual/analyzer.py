@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from .models import Message, parse_datetime
+from .local_insights import enrich_analysis
 
 
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{2,}")
@@ -65,7 +66,7 @@ def analyze_messages(messages: Iterable[Message], options: AnalysisOptions | Non
     options = options or AnalysisOptions()
     selected = [message for message in messages if _in_year(message, options.year)]
 
-    conversations: dict[str, list[Message]] = defaultdict(list)
+    conversations: dict[tuple[str, str], list[Message]] = defaultdict(list)
     platforms: Counter[str] = Counter()
     models: Counter[str] = Counter()
     roles: Counter[str] = Counter()
@@ -78,7 +79,7 @@ def analyze_messages(messages: Iterable[Message], options: AnalysisOptions | Non
     user_terms: Counter[str] = Counter()
     assistant_terms: Counter[str] = Counter()
     titles: Counter[str] = Counter()
-    conversation_meta: dict[str, dict[str, str]] = {}
+    conversation_meta: dict[tuple[str, str], dict[str, str]] = {}
 
     characters = 0
     user_questions = 0
@@ -87,7 +88,8 @@ def analyze_messages(messages: Iterable[Message], options: AnalysisOptions | Non
     dated_messages: list[datetime] = []
 
     for message in selected:
-        conversations[message.conversation_id].append(message)
+        conversation_key = (message.platform, message.conversation_id)
+        conversations[conversation_key].append(message)
         platforms[message.platform or "unknown"] += 1
         roles[message.role or "unknown"] += 1
         if message.model:
@@ -95,7 +97,7 @@ def analyze_messages(messages: Iterable[Message], options: AnalysisOptions | Non
         if message.title:
             titles[message.title] += 1
         conversation_meta.setdefault(
-            message.conversation_id,
+            conversation_key,
             {
                 "title": message.title or "Untitled conversation",
                 "platform": message.platform or "unknown",
@@ -131,7 +133,7 @@ def analyze_messages(messages: Iterable[Message], options: AnalysisOptions | Non
     longest_conversation_id = _max_key(conversations, key=lambda conv_id: len(conversations[conv_id]))
     longest_conversation = _conversation_summary(longest_conversation_id, conversations, conversation_meta)
 
-    return {
+    return enrich_analysis({
         "year": options.year,
         "total_messages": total_messages,
         "total_conversations": len(conversations),
@@ -169,7 +171,7 @@ def analyze_messages(messages: Iterable[Message], options: AnalysisOptions | Non
         "top_conversations": titles.most_common(10),
         "busiest_day": _counter_top_dict(days, "date", "messages"),
         "longest_conversation": longest_conversation,
-    }
+    }, selected)
 
 
 def _in_year(message: Message, year: int | None) -> bool:
@@ -196,22 +198,22 @@ def _median(values: list[int]) -> float:
     return round((ordered[midpoint - 1] + ordered[midpoint]) / 2, 2)
 
 
-def _max_key(mapping: dict[str, Any], key: Any) -> str | None:
+def _max_key(mapping: dict[tuple[str, str], Any], key: Any) -> tuple[str, str] | None:
     if not mapping:
         return None
     return max(mapping, key=key)
 
 
 def _conversation_summary(
-    conversation_id: str | None,
-    conversations: dict[str, list[Message]],
-    conversation_meta: dict[str, dict[str, str]],
+    conversation_id: tuple[str, str] | None,
+    conversations: dict[tuple[str, str], list[Message]],
+    conversation_meta: dict[tuple[str, str], dict[str, str]],
 ) -> dict[str, Any] | None:
     if not conversation_id:
         return None
     meta = conversation_meta.get(conversation_id, {})
     return {
-        "id": conversation_id,
+        "id": conversation_id[1],
         "title": meta.get("title") or "Untitled conversation",
         "platform": meta.get("platform") or "unknown",
         "messages": len(conversations[conversation_id]),

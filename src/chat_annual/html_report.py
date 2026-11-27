@@ -1,8 +1,9 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import html
 import json
 import math
+from .report_details import details_html
 from typing import Any
 
 
@@ -14,14 +15,14 @@ def render_html_report(analysis: dict[str, Any], llm_insights: dict[str, Any] | 
     if llm_insights:
         insights = _deep_merge(insights, llm_insights)
 
-    year = analysis.get("year") or "All Years"
+    year = analysis.get("year") or "全部年份"
     title = insights.get("year_title") or f"Chat Annual: {year}"
     tagline = insights.get("tagline") or "A local-first recap of your AI conversations."
     persona = insights.get("persona") or {}
     share_card = insights.get("share_card") or {}
 
     return f"""<!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -37,47 +38,47 @@ def render_html_report(analysis: dict[str, Any], llm_insights: dict[str, Any] | 
       <h1>{_e(title)}</h1>
       <p class="tagline">{_e(tagline)}</p>
       <div class="hero-grid">
-        {_stat_tile("Messages", analysis.get("total_messages", 0), "total exchanges normalized")}
-        {_stat_tile("Conversations", analysis.get("total_conversations", 0), "threads in the archive")}
-        {_stat_tile("Active Days", analysis.get("active_days", 0), "days with AI momentum")}
-        {_stat_tile("Questions", analysis.get("user_questions", 0), "curiosity receipts")}
+        {_stat_tile("消息总量", analysis.get("total_messages", 0), "已整理的对话消息")}
+        {_stat_tile("会话数量", analysis.get("total_conversations", 0), "档案中的独立会话")}
+        {_stat_tile("活跃天数", analysis.get("active_days", 0), "留下对话记录的日子")}
+        {_stat_tile("显式提问", analysis.get("user_questions", 0), "用户消息中含问号的条数")}
       </div>
     </section>
 
     <section class="section-card persona-card reveal">
       <div>
-        <p class="eyebrow">Your AI Persona</p>
+        <p class="eyebrow">你的 AI 使用足迹 / Your AI Persona</p>
         <h2>{_e(persona.get("name", "The Curious Builder"))}</h2>
         <p>{_e(persona.get("description", "You returned to AI as a thinking partner for questions, projects, and decisions."))}</p>
       </div>
       <div class="vibe-meter">
-        <span>Vibe</span>
+        <span>使用印象</span>
         <strong>{_e(insights.get("vibe", "Curious builder energy"))}</strong>
       </div>
     </section>
 
     <section class="section-card narrative reveal">
-      <p class="eyebrow">The Story</p>
-      <h2>Your year, compressed</h2>
+      <p class="eyebrow">对话里的故事</p>
+      <h2>从记录回看这一年</h2>
       <p>{_e(insights.get("narrative_summary", "Your archive shows a pattern of recurring questions, practical experiments, and AI-assisted reflection."))}</p>
     </section>
 
     <section class="split-grid reveal">
       <article class="section-card chart-card">
-        <p class="eyebrow">Rhythm</p>
-        <h2>When the chats happened</h2>
-        {_bar_chart(analysis.get("month_series") or analysis.get("months") or [], "Monthly messages")}
+        <p class="eyebrow">使用节奏</p>
+        <h2>对话如何分布在各个月份</h2>
+        {_bar_chart(analysis.get("month_series") or analysis.get("months") or [], "每月消息量")}
       </article>
       <article class="section-card chart-card">
-        <p class="eyebrow">Clock Signal</p>
-        <h2>Your favorite hours</h2>
-        {_spark_bars(analysis.get("hour_series") or [], "Hour of day")}
+        <p class="eyebrow">一天之中</p>
+        <h2>你最常使用 AI 的时段</h2>
+        {_spark_bars(analysis.get("hour_series") or [], "小时分布（UTC）")}
       </article>
     </section>
 
     <section class="section-card reveal">
-      <p class="eyebrow">Themes</p>
-      <h2>The loops you kept returning to</h2>
+      <p class="eyebrow">主题</p>
+      <h2>那些反复回到的话题</h2>
       <div class="theme-grid">
         {_theme_cards(insights.get("themes") or [])}
       </div>
@@ -85,62 +86,63 @@ def render_html_report(analysis: dict[str, Any], llm_insights: dict[str, Any] | 
 
     <section class="split-grid reveal">
       <article class="section-card chart-card">
-        <p class="eyebrow">Tools</p>
-        <h2>Platforms and models</h2>
-        {_donut_chart(analysis.get("platforms") or [], "Platform mix")}
-        {_ranked_list("Top models", analysis.get("models") or [], "messages")}
+        <p class="eyebrow">工具选择</p>
+        <h2>使用过的平台与模型</h2>
+        {_donut_chart(analysis.get("platforms") or [], "平台分布")}
+        {_ranked_list("常用模型", analysis.get("models") or [], "messages")}
       </article>
       <article class="section-card chart-card">
-        <p class="eyebrow">Vocabulary</p>
-        <h2>Recurring terms</h2>
+        <p class="eyebrow">词语线索</p>
+        <h2>对话中反复出现的词</h2>
         {_word_cloud(analysis.get("top_terms") or [])}
       </article>
     </section>
 
     <section class="split-grid reveal">
       <article class="section-card">
-        <p class="eyebrow">High Scores</p>
-        <h2>Small trophies</h2>
+        <p class="eyebrow">记录之最</p>
+        <h2>留在档案中的小记录</h2>
         <div class="trophy-list">
-          {_trophy("Busiest day", _busiest_day_text(analysis), "The day your archive spiked.")}
-          {_trophy("Longest thread", _longest_conversation_text(analysis), "The conversation that became a proper rabbit hole.")}
-          {_trophy("Average session", str(analysis.get("average_messages_per_conversation", 0)), "messages per conversation")}
-          {_trophy("Assistant ratio", str(analysis.get("assistant_to_user_ratio", 0)), "assistant messages per user message")}
+          {_trophy("最活跃的一天", _busiest_day_text(analysis), "这一天的消息数量最多。")}
+          {_trophy("最长的会话", _longest_conversation_text(analysis), "这段会话积累了最多消息。")}
+          {_trophy("平均会话长度", str(analysis.get("average_messages_per_conversation", 0)), "条消息 / 会话")}
+          {_trophy("助手与用户消息比", str(analysis.get("assistant_to_user_ratio", 0)), "助手消息数 / 用户消息数")}
         </div>
       </article>
       <article class="section-card">
-        <p class="eyebrow">Surprises</p>
-        <h2>Patterns worth noticing</h2>
+        <p class="eyebrow">值得留意</p>
+        <h2>记录里浮现的规律</h2>
         {_bullet_list(insights.get("surprising_patterns") or [])}
       </article>
     </section>
 
     <section class="section-card reveal">
-      <p class="eyebrow">Achievements</p>
-      <h2>What your chats suggest you did</h2>
+      <p class="eyebrow">积累与进展</p>
+      <h2>记录能够支持的收获</h2>
       {_numbered_cards(insights.get("achievements") or [])}
     </section>
 
     <section class="section-card reveal">
-      <p class="eyebrow">Next Year</p>
-      <h2>Recommendations from the archive</h2>
+      <p class="eyebrow">下一步</p>
+      <h2>从回顾走向行动</h2>
       {_numbered_cards(insights.get("recommendations") or [])}
     </section>
 
     <section class="share-wrap reveal">
       <article class="share-card">
-        <p>My Chat Annual</p>
+        <p>我的 AI 对话回顾</p>
         <h2>{_e(share_card.get("headline", "My AI year had receipts"))}</h2>
         <strong>{_e(str(share_card.get("stat_value", analysis.get("total_messages", 0))))}</strong>
-        <span>{_e(share_card.get("stat_label", "messages"))}</span>
+        <span>{_e(share_card.get("stat_label", "条消息"))}</span>
         <small>{_e(share_card.get("subhead", "Questions, projects, patterns, and a little chaos."))}</small>
       </article>
     </section>
 
     <section class="privacy-note reveal">
-      <p><strong>Privacy note:</strong> {_e(insights.get("privacy_note", "Generated locally. LLM analysis only uses message samples when explicitly enabled."))}</p>
-      <p>Generated by Chat Annual. Open source, local-first, and allergic to mysterious data pipelines.</p>
+      <p><strong>隐私说明：</strong> {_e(insights.get("privacy_note", "Generated locally. LLM analysis only uses message samples when explicitly enabled."))}</p>
+      <p>由 Chat Annual 生成。数据分析默认在本地完成。</p>
     </section>
+    {details_html(analysis, insights)}
   </main>
   <script>{_script()}</script>
 </body>
@@ -149,53 +151,12 @@ def render_html_report(analysis: dict[str, Any], llm_insights: dict[str, Any] | 
 
 
 def _fallback_insights(analysis: dict[str, Any]) -> dict[str, Any]:
-    year = analysis.get("year") or "All Years"
-    terms = ", ".join(str(item[0]) for item in (analysis.get("top_terms") or [])[:5]) or "your recurring questions"
-    return {
-        "year_title": f"Your AI Year in {year}",
-        "tagline": "A Wrapped-style recap of the questions, projects, and patterns you brought to AI.",
-        "narrative_summary": (
-            f"Across {analysis.get('total_conversations', 0)} conversations and {analysis.get('total_messages', 0)} messages, "
-            f"your archive points toward recurring focus areas like {terms}."
-        ),
-        "persona": {
-            "name": "The Curious Builder",
-            "description": "You used AI as a thinking partner: part searchlight, part rubber duck, part project co-pilot.",
-        },
-        "vibe": "Curious builder energy",
-        "themes": [
-            {"name": "Recurring Focus", "summary": f"Top terms include {terms}.", "why_it_matters": "Repeated topics often reveal where AI gave you leverage or relief."},
-            {"name": "Working Rhythm", "summary": "Your timestamps show when AI fit into your day.", "why_it_matters": "Rhythm turns a pile of chats into a behavioral pattern."},
-            {"name": "Tool Mix", "summary": "Platform and model usage show which assistants earned your trust.", "why_it_matters": "The tools you return to are part of your creative environment."},
-        ],
-        "achievements": [
-            f"Built an archive with {analysis.get('total_messages', 0)} normalized messages.",
-            f"Asked {analysis.get('user_questions', 0)} explicit questions.",
-            f"Stayed active across {analysis.get('active_days', 0)} days.",
-        ],
-        "surprising_patterns": [
-            "Your repeated terms are a compact map of what kept pulling your attention back.",
-            "Your busiest hours show when AI became easiest to reach for.",
-            "The longest conversations are likely where vague curiosity became real work.",
-        ],
-        "recommendations": [
-            "Revisit the longest conversations and extract unfinished next actions.",
-            "Turn your top recurring terms into a learning or project backlog.",
-            "Create a private archive habit before your chat history gets too large to reason about.",
-        ],
-        "share_card": {
-            "headline": "My AI year had receipts",
-            "subhead": "Questions, projects, patterns, and a little chaos.",
-            "stat_label": "messages",
-            "stat_value": str(analysis.get("total_messages", 0)),
-        },
-        "privacy_note": "Generated locally from normalized chat data. Content-aware LLM analysis is opt-in.",
-    }
+    from .local_insights import local_insights
+    return local_insights(analysis)
 
 
 def _css() -> str:
     return """
-@import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;700&display=swap');
 :root {
   --ink: #fffaf0;
   --muted: rgba(255, 250, 240, 0.72);

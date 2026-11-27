@@ -1,0 +1,13 @@
+{
+  "platform": "custom",
+  "conversations": "data.threads",
+  "conversation_id": "id",
+  "title": "name",
+  "messages": "turns",
+  "role": "speaker",
+  "content": "text",
+  "created_at": "time",
+  "message_id": "id",
+  "model": "model",
+  "role_map": {"me": "user", "bot": "assistant"}
+}

@@ -48,3 +48,39 @@
 - Report templates.
 - Localization.
 - Web UI.
+
+## V0.3: Implemented local workflow
+
+- Chinese loopback web UI with multi-file import and report downloads.
+- ZIP, normalized JSONL, Claude and DeepSeek v3 session adapters.
+- Atomic merge/deduplication and cross-platform conversation isolation.
+- Local rule topics, monthly topic timeline, prompt patterns and activity streak.
+- All-content bounded map/reduce, coverage and request preflight limit.
+- Year filtering shared across statistics and content analysis.
+- Keyless loopback model support and external font removal.
+
+Still pending: live website token synchronization, real export compatibility and paid model quality evaluation, resumable jobs, semantic clustering, complete report localization. Earlier roadmap entries are aspirations, not claims of available provider APIs.
+
+## V0.4: Implemented workflow extensions
+
+- Experimental DeepSeek website-token and Doubao Cookie history adapters, with read-only endpoint allowlists and pagination failure checks.
+- Offline HAR response extraction without copying request credentials.
+- Durable background jobs, progress, cancellation, restart detection and manual resume.
+- Full-analysis response checkpoints; endpoint/payload matching, no API keys on disk.
+- Evidence references per deep-dive section, local source-message inspection.
+- TF-IDF lexical conversation groups and platform usage breakdown.
+- Chinese report headings and revised privacy/methodology notes.
+
+Pending acceptance: live account compatibility, corpus-level summary quality evaluation and semantic embeddings. Website adapter tests use constructed responses; passing them is not proof of complete account-history export.
+
+## V0.5: Platform breadth and evidence review
+
+- Capability catalogue for 34 platform/client entries, explicitly separating native imports, credential sync and generic capture paths.
+- ChatGPT experimental read-only token sync; ChatGPT/Claude HAR parsing.
+- Gemini Takeout, Open WebUI JSON/NDJSON, LibreChat recursive/sequential, CSV and declarative JSON mapping.
+- User-triggered activeTab DOM capture extension with preview and local JSON export; website selectors require real-version validation.
+- Native Claude/Gemini model APIs, separate optional review model/key.
+- Evidence-first professional mode: exact quote validation, seven analysis dimensions, skeptical review filtering and explicit evidence gaps.
+- Source-identity audit, evaluate CLI and human-labelled evaluation corpus/rubric.
+
+No claim of complete website coverage or professional superiority: most catalogue entries use generic import/capture mechanisms, and no real analyst blind comparison has been conducted.

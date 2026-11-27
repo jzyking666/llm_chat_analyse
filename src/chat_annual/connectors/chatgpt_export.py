@@ -17,16 +17,16 @@ class ChatGPTExportConnector(Connector):
     def can_handle(self, path: Path) -> bool:
         if path.suffix.lower() != ".json":
             return False
-        if path.name.lower() != "conversations.json":
-            return False
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return False
-        return isinstance(data, list) and any(isinstance(item, dict) and "mapping" in item for item in data[:5])
+        return (isinstance(data, dict) and isinstance(data.get('mapping'), dict)) or (isinstance(data, list) and any(isinstance(item, dict) and "mapping" in item for item in data[:5]))
 
     def import_path(self, path: Path) -> list[Conversation]:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict) and isinstance(data.get('mapping'), dict):
+            data = [data]
         if not isinstance(data, list):
             raise ValueError(f"{path} is not a ChatGPT conversations.json list")
         conversations: list[Conversation] = []
@@ -67,6 +67,7 @@ def _conversation_from_export_item(path: Path, item: dict[str, Any], index: int)
             metadata = message.get("metadata") if isinstance(message.get("metadata"), dict) else {}
             messages.append(
                 {
+                    "id": str(message['id']) if message.get('id') else None,
                     "role": (author or {}).get("role") or "user",
                     "content": content,
                     "created_at": message.get("create_time"),
@@ -74,6 +75,7 @@ def _conversation_from_export_item(path: Path, item: dict[str, Any], index: int)
                     "metadata": {
                         "content_type": (message.get("content") or {}).get("content_type"),
                         "status": message.get("status"),
+                        "role_inferred": not bool(author.get("role")),
                     },
                 }
             )

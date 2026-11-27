@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Chat Annual · 本机对话捕获",
+  "version": "0.5.0",
+  "description": "用户点击后读取当前页已加载的聊天消息，预览并导出到本机；不读取 Cookie，不上传数据。",
+  "permissions": ["activeTab", "scripting"],
+  "action": {"default_popup": "popup.html"}
+}

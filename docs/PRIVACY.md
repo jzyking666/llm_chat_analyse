@@ -1,41 +1,27 @@
-﻿# Privacy
+# 隐私
 
-Chat Annual is designed for sensitive personal archives.
+默认分析无网络请求，HTML 无外部字体或资源。导入的正文保存在本机 JSONL 文件中，未加密。
 
-## Defaults
+模型分析具有三种发送范围：仅统计（不发正文、标题和关键词）、脱敏抽样、脱敏全量。CLI 两种正文模式均需显式内容参数与 --use-llm；页面需要勾选同意发送正文。全量模式包含脱敏会话标题及所有选定用户 / 助手文本；系统 / 工具消息不发送。按年份过滤同时约束统计与模型输入。
 
-- Import and deterministic analysis run locally.
-- Normalized chat data is written to `.chat-annual/messages.jsonl` unless the
-  user chooses another path.
-- The default HTML and Markdown reports require no network calls.
-- Optional LLM analysis sends aggregate analytics unless the user explicitly
-  enables sampled content with `--llm-include-content`.
-- The `.gitignore` excludes local stores, reports, and `.env` files.
+脱敏为正则规则，可能漏掉姓名、地址、工作内容，也可能误删长代码标识符。它不是匿名化保证。模型服务商会收到所选模式对应的数据；本机模型服务也属于模型发送目标。
 
-## LLM Privacy Modes
+API key 在内存中用于请求，不写入档案、报告或页面存储。远程目标要求 HTTPS，本机允许 HTTP。API 请求拒绝 HTTP 重定向，避免把凭据转发到其他地址。本机页面只监听 127.0.0.1，校验 Host / Origin 和会话令牌；不启用跨域接口。它面向单用户本机运行，不应代理暴露到公网。
 
-- No LLM flags: no API request is made.
-- `--use-llm`: sends aggregate counts, top terms, timing stats, platform/model
-  stats, and high scores.
-- `--use-llm --llm-include-content`: sends aggregate stats plus sampled,
-  truncated, redacted message excerpts.
+报告仍可能带有私人标题、关键词和文件路径。分享前审阅；删除 `.chat-annual` 和自行选择的导出文件可移除项目保存的数据。浏览器下载文件需要另行删除。
 
-The redaction pass masks emails, URLs, obvious API keys, secret assignment
-patterns, and long token-like strings. Redaction is best-effort and cannot
-promise perfect removal of sensitive information.
+## 网页凭据与任务文件
 
-## User Responsibilities
+网页登录 token / Cookie 只发送到对应平台的固定只读历史端点。禁止重定向；错误不记录平台响应正文。同步不会自动调用分析模型。HAR 导入不复制请求头；原 HAR 文件本身仍可能带凭据。
 
-- Review reports before sharing them.
-- Do not publish private chat archives.
-- Use API keys with least privilege where possible.
-- Check provider terms before using any connector that accesses a live service.
-- Treat `--llm-include-content` as a conscious privacy decision.
+后台任务保存本地输入快照、任务参数、结果和全量模型成功响应检查点；参数采用白名单，不包含 API key、Cookie、设备查询参数。任务文件和检查点默认是未加密的敏感本地文件。它们位于消息存储旁的 `jobs/`、`checkpoints/` 目录；自定义位置需要自行管理。页面查看证据时从任务快照读取原文，仅在本机显示。
 
-## Future Work
+刷新页面不会停止后台任务。取消会等待正在进行的请求结束，之后不发起下一次请求；已经发送的内容无法撤回。服务重启后任务标记中断，凭据不会从磁盘恢复，需要重新填写。
 
-- Local redaction before report generation.
-- PII detection.
-- Per-conversation opt-out.
-- Encrypted local stores.
-- Fully local model support for report writing.
+## V0.5 捕获扩展与证据复核
+
+浏览器扩展仅申请 activeTab / scripting，只有用户点击后读取当前标签页已加载的消息；不读取 Cookie、不保持后台监听、不上传数据。CSS 选择器应限制在聊天消息上。导出文件可能包含敏感正文，但去掉页面 URL 的查询和片段。
+
+证据研判模式发送脱敏正文进行事实候选提取、综合及复核。可选单独复核模型时，证据引文和草稿会发送到用户填写的复核服务；复核 key 单独提供，绝不将主服务 key 自动发给复核服务。任务记录保留复核服务地址与模型配置，不保留任一 key。来源引用与被过滤草稿存入报告 JSON，也应作为敏感文件管理。
+
+模型 API 支持 OpenAI 兼容、Claude 原生和 Gemini 原生协议；key 只放在请求标头，不进入 URL。模型拒绝、截断或结构错误不作为成功分析缓存。新平台字段映射是数据路径声明，不执行用户提供的脚本。

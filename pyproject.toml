@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chat-annual"
-version = "0.1.0"
+version = "0.5.0"
 description = "Local-first annual reports for AI chat histories."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,3 +31,6 @@ chat-annual = "chat_annual.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+chat_annual = ["web.html", "web.js", "browser_extension/*"]

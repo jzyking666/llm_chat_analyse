@@ -22,3 +22,9 @@ Thumbs.db
 .vscode/
 .idea/
 annual-report.html
+
+annual-report.json
+
+# Build artifacts
+build/
+dist/

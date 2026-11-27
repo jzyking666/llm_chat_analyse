@@ -7,7 +7,7 @@ from ..models import Conversation, stable_id
 from .base import Connector
 
 
-ROLE_LINE = re.compile(r"^\s*(user|human|me|assistant|ai|bot|system)\s*:\s*(.*)$", re.IGNORECASE)
+ROLE_LINE = re.compile(r"^\s*(user|human|me|assistant|ai|bot|system|用户|我|助手|豆包|DeepSeek)\s*[:：]\s*(.*)$", re.IGNORECASE)
 
 
 class MarkdownConnector(Connector):
@@ -16,10 +16,10 @@ class MarkdownConnector(Connector):
     suffixes = {".md", ".markdown", ".txt"}
 
     def import_path(self, path: Path) -> list[Conversation]:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
         title = _extract_title(text) or path.stem
         conversation = Conversation(
-            id=stable_id("markdown", path, title),
+            id=stable_id("markdown", title, text),
             title=title,
             platform="unknown",
             source_path=str(path),
@@ -35,18 +35,22 @@ class MarkdownConnector(Connector):
             current_role = None
             current_lines = []
 
+        in_code = False
         for line in text.splitlines():
-            match = ROLE_LINE.match(line)
+            match = None if in_code else ROLE_LINE.match(line)
             if match:
                 flush()
-                current_role = match.group(1)
+                role = match.group(1)
+                current_role = {'用户': 'user', '我': 'user', '助手': 'assistant', '豆包': 'assistant', 'deepseek': 'assistant'}.get(role.lower(), role)
                 current_lines = [match.group(2)] if match.group(2) else []
             elif current_role:
                 current_lines.append(line)
+            if line.strip().startswith(('```', '~~~')):
+                in_code = not in_code
 
         flush()
         if not conversation.messages and text.strip():
-            conversation.add_message("user", text.strip())
+            conversation.add_message("user", text.strip(), metadata={"role_inferred": True})
         return [conversation]
 
 
