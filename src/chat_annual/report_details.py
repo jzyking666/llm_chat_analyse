@@ -3,6 +3,23 @@ import html
 
 
 def detail_sections(analysis, insights):
+    editorial=insights.get('editorial',{})
+    for title,key in (('值得记住的片段','stories'),('模型解读的线索','findings')):
+        items=editorial.get(key,[])
+        if items:
+            yield title,[item['title']+'：'+item['body']+' 依据：'+
+                '、'.join(e['ref'] for e in item.get('evidence',[]))+'。边界：'+item.get('caveat','') for item in items]
+    recap=insights.get('annual_recap')
+    if recap:
+        yield '你的年度提问画像', [recap['signature'],recap['limits']]+[
+            f"{row['name']}：{row['messages']} 条，占明确用户消息 {row['percent']}%（可多选）" for row in recap['intents']]
+        yield '值得回看的对话时刻', [
+            f"{row['label']} · {row['title']} · {row['platform']}：{row['basis']} 引文 [{row['ref']}]：{row['quote']}"
+            for row in recap['moments']]
+        yield '多日回访的线索', [
+            f"{row['title']} · {row['platform']}：在 {row['days']} 个不同日期留下 {row['prompts']} 条用户消息 [{row['ref']}]"
+            for row in recap['revisited']] or ['当前记录没有足够的跨日回访证据。']
+        yield '主题如何变化', recap['shifts'] or ['当前有时间的记录不足以支持主题变化，或相邻记录月份的主要主题相同。']
     coverage = insights.get('coverage', {})
     yield '分析范围与方法', [
         f"模式：{coverage.get('mode', 'local')}；内容覆盖消息：{coverage.get('messages', 0)}；模型请求：{coverage.get('requests', 0)}。",
@@ -58,3 +75,15 @@ def details_html(analysis, insights):
     return ''.join('<section class="section-card"><h2>' + html.escape(title) + '</h2><ul>' +
                    ''.join('<li>' + html.escape(str(line)) + '</li>' for line in lines if line) +
                    '</ul></section>' for title, lines in detail_sections(analysis, insights))
+
+
+def recap_html(insights):
+    recap=insights.get('annual_recap')
+    if not recap:return ''
+    e=lambda value:html.escape(str(value))
+    cards=''.join('<article class="theme-card"><h3>'+e(row['label'])+'</h3><p>'+e(row['basis'])+
+        '</p><blockquote>'+e(row['quote'])+'</blockquote><small>'+e(row['platform'])+' · '+e(row['title'])+
+        ' · '+e(row['created_at'] or '时间未知')+' · ['+e(row['ref'])+']</small></article>' for row in recap['moments'])
+    rows=''.join('<tr><td>'+e(row['name'])+'</td><td>'+e(row['messages'])+'</td><td>'+e(row['percent'])+'%</td></tr>' for row in recap['intents'])
+    return '<section class="section-card"><p class="eyebrow">从你的原话出发</p><h2>值得回看的时刻</h2><div class="theme-grid">'+cards+'</div></section>'+(
+        '<section class="section-card"><h2>你如何与 AI 合作</h2><p>'+e(recap['signature'])+'</p><table><thead><tr><th>提问方式</th><th>用户消息</th><th>占比（可多选）</th></tr></thead><tbody>'+rows+'</tbody></table><p>'+e(recap['limits'])+'</p></section>')

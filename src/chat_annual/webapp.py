@@ -23,6 +23,8 @@ from .platforms import PLATFORMS, platform_catalog
 from .professional import professional_plan
 from .capture_bundle import extension_zip
 from .connectors.mapped_json import import_mapped_json
+from .connections import AccountConnections
+from . import __version__
 
 MAX_BODY = 64 * 1024 * 1024
 
@@ -41,6 +43,7 @@ def make_server(store_path, port=8765):
     token = secrets.token_urlsafe(32)
     lock = threading.Lock()
     jobs = JobManager(store.parent / 'jobs', store, lock)
+    accounts = AccountConnections()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -68,7 +71,19 @@ def make_server(store_path, port=8765):
             if not self.trusted():
                 self.send(403, '{"error":"Invalid host/origin"}')
                 return
+            if self.path.startswith('/api/connections/'):
+                if not secrets.compare_digest(self.headers.get('X-Session-Token',''),token):
+                    self.send(403,'{"error":"Invalid session"}')
+                    return
+                try:
+                    parts=self.path.strip('/').split('/')
+                    if len(parts)!=3: raise ValueError('Unknown connection route')
+                    self.send(200,json.dumps(accounts.status(parts[2]),ensure_ascii=False))
+                except (ValueError,RuntimeError) as exc:
+                    self.send(400,json.dumps({'error':str(exc)},ensure_ascii=False))
+                return
             if self.path.startswith('/api/jobs'):
+
                 if not secrets.compare_digest(self.headers.get('X-Session-Token', ''), token):
                     self.send(403, '{"error":"Invalid session"}')
                     return
@@ -103,6 +118,8 @@ def make_server(store_path, port=8765):
                 self.send(200, json.dumps({'platforms': platform_catalog()}, ensure_ascii=False))
             elif self.path == '/browser-extension.zip':
                 self.send(200, extension_zip(), 'application/zip')
+            elif self.path == '/api/runtime':
+                self.send(200,json.dumps({'version':__version__,'browser_history_protocol':5}))
             elif self.path == '/api/status':
                 with lock:
                     messages = read_messages_jsonl(store) if store.exists() else []
@@ -123,7 +140,13 @@ def make_server(store_path, port=8765):
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError('Expected a JSON object')
-                if self.path == '/api/import':
+                if self.path == '/api/connections':
+                    result=accounts.connect(data.get('provider'),data.get('credential',''),data.get('query'),data.get('method','credential'))
+                elif self.path.startswith('/api/connections/'):
+                    parts=self.path.strip('/').split('/')
+                    if len(parts)!=4 or parts[3] not in {'disconnect','retry'}: raise ValueError('Unknown connection action')
+                    result=accounts.retry(parts[2]) if parts[3]=='retry' else accounts.disconnect(parts[2])
+                elif self.path == '/api/import':
                     imported = []
                     with tempfile.TemporaryDirectory() as temp:
                         for index, file in enumerate(data.get('files', [])):
@@ -162,7 +185,15 @@ def make_server(store_path, port=8765):
                         job = jobs.get(parts[2])
                         if job['kind'] == 'analysis' and job['parameters'].get('mode') in {'sample', 'full', 'professional'} and data.get('consent') is not True:
                             raise ValueError('续跑仍需明确同意发送正文')
-                        result = jobs.resume(parts[2], credential=data.get('credential'), query=data.get('query'), review_config=reviewer_from_data(data),
+                        credential,query=data.get('credential'),data.get('query')
+                        transport=None
+                        source=job['parameters'].get('account_source')
+                        if source and not (jobs.path(parts[2])/'input.jsonl').exists():
+                            selection=accounts.selected(data.get('connection_id'),[s['id'] for s in source['sessions']])
+                            if selection['provider']!=source['provider']: raise ValueError('请连接原平台账号')
+                            credential,query=selection['credential'],selection['query']
+                            transport=selection.get('transport')
+                        result = jobs.resume(parts[2], credential=credential, query=query, transport=transport, review_config=reviewer_from_data(data),
                             config=LlmConfig(api_key=data.get('api_key'), base_url=data.get('base_url'), model=data.get('model'),
                                 api_format=data.get('api_format','openai'), max_output_tokens=int(data.get('max_output_tokens',8192)),
                                 api_version=data.get('api_version') or '2026-10-21', workspace_id=data.get('workspace_id') or None))
@@ -170,7 +201,7 @@ def make_server(store_path, port=8765):
                         raise ValueError('Unknown job action')
                 elif self.path in {'/api/plan', '/api/analyze', '/api/analysis-jobs'}:
                     with lock:
-                        messages = read_messages_jsonl(store) if store.exists() else []
+                        messages = read_messages_jsonl(store) if store.exists() and not data.get('connection_id') else []
                     year = int(data['year']) if data.get('year') else None
                     max_chars = int(data.get('max_chars', 12000))
                     if self.path == '/api/plan':
@@ -184,8 +215,12 @@ def make_server(store_path, port=8765):
                             api_format=data.get('api_format','openai'), max_output_tokens=int(data.get('max_output_tokens',8192)),
                             api_version=data.get('api_version') or '2026-10-21', workspace_id=data.get('workspace_id') or None)
                         if self.path == '/api/analysis-jobs':
-                            result = jobs.create_analysis(messages, {'year': year, 'mode': mode,
-                                'max_chars': max_chars, 'max_requests': int(data.get('max_requests', 80))}, config, review_config=reviewer_from_data(data))
+                            params={'year': year, 'mode': mode,'max_chars':max_chars,'max_requests':int(data.get('max_requests',80))}
+                            if data.get('connection_id'):
+                                selection=accounts.selected(data['connection_id'],data.get('selected_ids'))
+                                result=jobs.create_account_analysis(selection,params,config,review_config=reviewer_from_data(data))
+                            else:
+                                result = jobs.create_analysis(messages,params,config,review_config=reviewer_from_data(data))
                             self.send(202, json.dumps(result, ensure_ascii=False))
                             return
                         analysis, insights = build_report(messages, year=year, mode=mode, config=config,
@@ -204,6 +239,7 @@ def make_server(store_path, port=8765):
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     server.daemon_threads = True
     server.jobs = jobs
+    server.accounts = accounts
     return server
 
 
@@ -215,4 +251,5 @@ def serve(store_path, port=8765):
     except KeyboardInterrupt:
         pass
     finally:
+        server.accounts.close()
         server.server_close()

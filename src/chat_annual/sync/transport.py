@@ -11,6 +11,9 @@ class SyncError(RuntimeError):
     pass
 
 
+DOUBAO_IM_CONTENT_TYPE = 'application/json; encoding=utf-8'
+
+
 ENDPOINTS = {
     'chatgpt': ('https://chatgpt.com', {'/backend-api/conversations'}),
     'deepseek': ('https://chat.deepseek.com', {'/api/v0/chat_session/fetch_page', '/api/v0/chat/history_messages'}),
@@ -40,16 +43,15 @@ class HistoryTransport:
                                  **({'x-client-platform': 'web', 'x-client-locale': 'zh_CN',
                                  'x-client-version': '1.0.0-always', 'x-client-bundle-id': 'com.deepseek.chat'} if provider == 'deepseek' else {})})
         else:
-            self.headers.update({'Cookie': credential, 'Origin': ENDPOINTS[provider][0], 'agw-js-conv': 'str'})
+            # The IM gateway interprets the explicit `encoding` parameter.
+            # Plain application/json is rejected with status_code 712012002.
+            self.headers.update({'Cookie': credential, 'Origin': ENDPOINTS[provider][0], 'agw-js-conv': 'str',
+                                 'Content-Type':DOUBAO_IM_CONTENT_TYPE})
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def request(self, path, *, query=None, body=None):
-        base, allowed = ENDPOINTS[self.provider]
-        chatgpt_history = self.provider == 'chatgpt' and re.fullmatch(r'/backend-api/conversation/[A-Za-z0-9_-]{1,128}', path)
-        if path not in allowed and not chatgpt_history:
-            raise ValueError('Only read-only history endpoints are allowed')
-        if self.provider != 'doubao' and body is not None:
-            raise ValueError('This history adapter only permits GET requests')
+        validate_history_path(self.provider,path,body)
+        base = ENDPOINTS[self.provider][0]
         params = {**self.query, **(query or {})}
         url = base + path + ('?' + urlencode(params) if params else '')
         req = urllib.request.Request(url, headers=self.headers,
@@ -91,5 +93,20 @@ def checked_payload(provider, payload):
             raise SyncError('DeepSeek 历史响应无有效 biz_data；请检查凭据或接口版本。')
         return data['biz_data']
     if payload.get('status_code', 0) not in (0, '0'):
-        raise SyncError('豆包拒绝了历史请求，请检查完整 Cookie 和设备参数。')
+        code=str(payload.get('status_code'))
+        if code=='712012002':
+            raise SyncError('豆包历史接口不支持当前请求编码（状态码 712012002），请重启服务以加载最新适配。')
+        # Never echo arbitrary provider messages, request URLs or credentials.
+        detail=f'（状态码 {code}）' if re.fullmatch(r'-?\d{1,12}',code) else ''
+        raise SyncError(f'豆包拒绝了历史请求{detail}，请检查官方窗口中的登录或验证提示后重试。')
     return payload
+
+
+def validate_history_path(provider,path,body=None):
+    if provider not in ENDPOINTS: raise ValueError('Unsupported website provider')
+    allowed=ENDPOINTS[provider][1]
+    chatgpt_history=provider=='chatgpt' and re.fullmatch(r'/backend-api/conversation/[A-Za-z0-9_-]{1,128}',path)
+    if path not in allowed and not chatgpt_history:
+        raise ValueError('Only read-only history endpoints are allowed')
+    if provider!='doubao' and body is not None:
+        raise ValueError('This history adapter only permits GET requests')

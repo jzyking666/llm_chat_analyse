@@ -84,3 +84,20 @@ Pending acceptance: live account compatibility, corpus-level summary quality eva
 - Source-identity audit, evaluate CLI and human-labelled evaluation corpus/rubric.
 
 No claim of complete website coverage or professional superiority: most catalogue entries use generic import/capture mechanisms, and no real analyst blind comparison has been conducted.
+
+## V0.6: Connect, select, analyze
+
+- Ephemeral credential connections with metadata-only conversation listing.
+- Search, checkbox selection and one background action to read selected bodies and analyze.
+- Account-selected task input is isolated from the global archive.
+- Optional official browser login window with automatic auth/device-parameter extraction; user completes verification on the platform.
+- Existing advanced import/sync remains in a collapsed fallback section.
+
+Browser login is optional, requires Playwright/Chromium, and has not been accepted against real accounts. Unit/integration tests validate protocol boundaries and selected-scope isolation with constructed responses.
+
+## V0.6.1: Browser login reliability
+
+- Reject anonymous Doubao cookies and business-error list responses as login proof.
+- Keep official Chromium context alive for list pagination and selected-message reads.
+- Queue browser work onto its owner thread; avoid transferring browser cookies to urllib.
+- Test the guest-to-login-to-history lifecycle using an actual headless Chromium with intercepted responses.

@@ -81,7 +81,9 @@ class PipelineTests(unittest.TestCase):
                                               config=LlmConfig('key', 'https://provider.example', 'm'))
         self.assertEqual(call.call_count, plan['requests'])
         self.assertEqual(insights['coverage']['messages'], 3)
-        self.assertEqual(insights['evidence_refs'], ['m1'])
+        self.assertEqual(insights['model_evidence_refs'], ['m1'])
+        self.assertNotIn('m999',insights['evidence_refs'])
+        self.assertTrue(all(ref in insights['evidence_index'] for ref in insights['evidence_refs']))
         self.assertNotIn('m999', insights['evidence_index'])
         self.assertIn('&lt;script&gt;', render_html_report(analysis, insights))
 

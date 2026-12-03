@@ -187,15 +187,15 @@ def normalize_llm_insights(raw: dict[str, Any], analysis: dict[str, Any]) -> dic
     fallback_theme = ", ".join(str(term[0]) for term in top_terms[:5]) if top_terms else "conversation patterns"
 
     return {
-        "year_title": _clean_string(raw.get("year_title")) or f"Your AI Year in {year}",
-        "tagline": _clean_string(raw.get("tagline")) or "A private recap of the questions, projects, and patterns you brought to AI.",
+        "year_title": _clean_string(raw.get("year_title")) or "你的问题，值得再看一眼",
+        "tagline": _clean_string(raw.get("tagline")) or "从记录中的线索，回看这段时间。",
         "narrative_summary": _clean_string(raw.get("narrative_summary")) or _fallback_summary(analysis),
         "persona": _normalize_persona(raw.get("persona"), fallback_theme),
-        "vibe": _clean_string(raw.get("vibe")) or "Curious builder energy",
+        "vibe": _clean_string(raw.get("vibe")) or "记录中的线索",
         "themes": _normalize_named_items(raw.get("themes"), "Theme", fallback_theme),
-        "achievements": _normalize_string_list(raw.get("achievements"), [f"Explored {total_messages} messages with AI assistants"]),
-        "surprising_patterns": _normalize_string_list(raw.get("surprising_patterns"), ["Your recurring terms hint at the ideas you returned to most often."]),
-        "recommendations": _normalize_string_list(raw.get("recommendations"), ["Pick three high-value conversations to revisit and turn into next actions."]),
+        "achievements": _normalize_string_list(raw.get("achievements"), []),
+        "surprising_patterns": _normalize_string_list(raw.get("surprising_patterns"), []),
+        "recommendations": _normalize_string_list(raw.get("recommendations"), []),
         "share_card": _normalize_share_card(raw.get("share_card"), analysis),
         "privacy_note": _clean_string(raw.get("privacy_note")) or "Generated from aggregate analytics; message excerpts are only used when explicitly enabled.",
     }
@@ -206,6 +206,13 @@ def _system_prompt() -> str:
         "You are an annual-review analyst for a local-first AI chat archive tool. "
         "Return JSON only, with no Markdown fences. Be specific and warm, but do not exaggerate. "
         "If message samples are provided, paraphrase patterns instead of quoting sensitive text. "
+        "Write like a perceptive editor, not a motivational coach. Each theme needs a concrete subject, "
+        "one observable behavior or contrast, and its implication. Do not repeat the same statistic "
+        "in multiple sections. Prefer a small, memorable scene over a list of generic adjectives. "
+        "A playful title may describe a documented habit, never a psychological identity. "
+        "Do not invent rankings, time saved, a user's emotions, or a story arc absent from the data. "
+        "If only aggregate statistics are supplied, discuss rhythm and distribution only; do not invent topics. "
+        "Separate observed progress, unresolved questions and an experiment to try next. "
         "Use this exact JSON shape: "
         "{year_title, tagline, narrative_summary, persona:{name,description}, vibe, "
         "themes:[{name,summary,why_it_matters}], achievements:[string], surprising_patterns:[string], "
@@ -222,7 +229,9 @@ def _user_prompt(analysis: dict[str, Any], samples: list[dict[str, str]], *, inc
     return (
         "Create a Wrapped-style annual report analysis for AI conversations.\n"
         f"Privacy mode: {content_policy}\n"
-        "Focus on concrete patterns: themes, likely use cases, working style, and next-year suggestions.\n"
+        "Choose the strongest 3-5 distinct discoveries. For each, say what happened, what evidence supports it, "
+        "and why it is worth revisiting. Use precise examples when supplied; omit unsupported sections. "
+        "Recommendations should be small experiments with a way to tell if they helped.\n"
         "Avoid inventing exact facts that are not supported by the data.\n\n"
         "Aggregate analytics:\n"
         f"{json.dumps(_compact_analysis(analysis), ensure_ascii=False, indent=2)}\n\n"
@@ -316,12 +325,12 @@ def _compact_analysis(analysis: dict[str, Any]) -> dict[str, Any]:
 def _normalize_persona(value: Any, fallback_theme: str) -> dict[str, str]:
     if isinstance(value, dict):
         return {
-            "name": _clean_string(value.get("name")) or "The Curious Builder",
-            "description": _clean_string(value.get("description")) or f"You kept returning to {fallback_theme}.",
+            "name": _clean_string(value.get("name")) or "可观察的使用方式",
+            "description": _clean_string(value.get("description")) or "模型没有给出足够具体的描述；可以先阅读本地观察。",
         }
     if isinstance(value, str) and value.strip():
-        return {"name": value.strip(), "description": f"You kept returning to {fallback_theme}."}
-    return {"name": "The Curious Builder", "description": f"You kept returning to {fallback_theme}."}
+        return {"name": value.strip(), "description": "请结合原文核对模型给出的使用标签。"}
+    return {"name": "可观察的使用方式", "description": "模型没有给出足够具体的描述；可以先阅读本地观察。"}
 
 
 def _normalize_named_items(value: Any, default_name: str, fallback_theme: str) -> list[dict[str, str]]:
@@ -329,24 +338,20 @@ def _normalize_named_items(value: Any, default_name: str, fallback_theme: str) -
     if isinstance(value, list):
         for index, item in enumerate(value[:6], start=1):
             if isinstance(item, dict):
+                summary=_clean_string(item.get('summary')) or _clean_string(item.get('description'))
+                if not summary:continue
                 items.append(
                     {
                         "name": _clean_string(item.get("name")) or f"{default_name} {index}",
-                        "summary": _clean_string(item.get("summary")) or _clean_string(item.get("description")) or "A recurring pattern in your AI conversations.",
-                        "why_it_matters": _clean_string(item.get("why_it_matters")) or "It points to where AI gave you repeated leverage.",
+                        "summary": summary,
+                        "why_it_matters": _clean_string(item.get("why_it_matters")) or "请回到原文核对这条线索。",
                     }
                 )
             elif isinstance(item, str) and item.strip():
-                items.append({"name": item.strip(), "summary": "A recurring pattern in your AI conversations.", "why_it_matters": "It points to where AI gave you repeated leverage."})
+                items.append({"name": item.strip(), "summary": "模型仅提供主题名称，未提供具体解释。", "why_it_matters": "请回到原文核对这条线索。"})
     if items:
         return items
-    return [
-        {
-            "name": "Recurring Focus",
-            "summary": f"Your top terms point toward {fallback_theme}.",
-            "why_it_matters": "Repeated topics are often where your attention, ambition, or friction concentrated.",
-        }
-    ]
+    return []
 
 
 def _normalize_string_list(value: Any, fallback: list[str]) -> list[str]:
@@ -361,25 +366,23 @@ def _normalize_string_list(value: Any, fallback: list[str]) -> list[str]:
 def _normalize_share_card(value: Any, analysis: dict[str, Any]) -> dict[str, str]:
     if isinstance(value, dict):
         return {
-            "headline": _clean_string(value.get("headline")) or "My AI year had receipts",
-            "subhead": _clean_string(value.get("subhead")) or "Questions, projects, patterns, and a little chaos.",
-            "stat_label": _clean_string(value.get("stat_label")) or "messages",
+            "headline": _clean_string(value.get("headline")) or "留住那些值得再问的问题",
+            "subhead": _clean_string(value.get("subhead")) or "我的对话手记",
+            "stat_label": _clean_string(value.get("stat_label")) or "条消息",
             "stat_value": _clean_string(value.get("stat_value")) or str(analysis.get("total_messages", 0)),
         }
     return {
-        "headline": "My AI year had receipts",
-        "subhead": "Questions, projects, patterns, and a little chaos.",
-        "stat_label": "messages",
+        "headline": "留住那些值得再问的问题",
+        "subhead": "我的对话手记",
+        "stat_label": "条消息",
         "stat_value": str(analysis.get("total_messages", 0)),
     }
 
 
 def _fallback_summary(analysis: dict[str, Any]) -> str:
     return (
-        f"Across {analysis.get('total_conversations', 0)} conversations and "
-        f"{analysis.get('total_messages', 0)} messages, your AI year shows a pattern of returning to "
-        "specific questions, projects, and decisions. The local statistics highlight when you were most active, "
-        "which tools you used, and which themes kept resurfacing."
+        f"本次覆盖 {analysis.get('total_conversations', 0)} 段对话、{analysis.get('total_messages', 0)} 条消息。"
+        "模型没有返回具体的回顾正文；下面保留本地可计算的片段，暂不补写个人故事。"
     )
 
 

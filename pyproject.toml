@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chat-annual"
-version = "0.5.0"
+version = "0.8.0"
 description = "Local-first annual reports for AI chat histories."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,6 +25,9 @@ classifiers = [
   "Topic :: Text Processing",
 ]
 dependencies = []
+
+[project.optional-dependencies]
+browser = ["playwright>=1.45,<2"]
 
 [project.scripts]
 chat-annual = "chat_annual.cli:main"

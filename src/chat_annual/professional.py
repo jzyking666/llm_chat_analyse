@@ -19,7 +19,7 @@ DIMENSIONS = {
     'prompting': '提问和协作方式', 'decisions': '决策与问题解决',
     'friction': '反复出现的障碍与未解决问题', 'platforms': '跨平台使用与时间变化',
 }
-VERSION = 'evidence-review-v1'
+VERSION = 'evidence-review-v2'
 
 
 def professional_plan(messages, max_chars=12000):
@@ -177,7 +177,12 @@ def generate_professional_insights(analysis,messages,config,*,max_chars=12000,ma
             'Compare dates/platforms only when facts include a comparison base; missing records are not zero use. '
             'Explain contradictory evidence and alternative explanations. Do not turn absence of mentions '
             'into abandonment, dependency or causation. Use 2-5 precise findings when warranted, no filler. '
-            'Actions are future suggestions, not findings. Cite provided fact IDs only.',
+            'Actions are future suggestions, not findings. Cite provided fact IDs only. '
+            'For each finding prefer a concrete subject, observable behavior, and a meaningful implication. '
+            'Look for the task the user kept returning to, a documented revision, or a tension between goals '
+            'and attempts. Use a conversational, quietly playful voice, never generic praise. '
+            'An action should be a small experiment with a measurable check, not "keep learning". '
+            'Choose fewer findings when the evidence repeats; do not pad every dimension.',
             {'dimension':dimension,'facts':selected,'selection':{'total':len(available_facts),'used':len(selected)}},'findings')
         findings=normalized_findings(draft,available,max_chars)
         candidate_count+=len(findings)

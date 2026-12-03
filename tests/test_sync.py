@@ -52,6 +52,19 @@ class SyncTests(unittest.TestCase):
         with self.assertRaisesRegex(SyncError,'重复'):
             sync_history('deepseek','secret',options=self.options(),transport=transport)
 
+    def test_deepseek_picker_keeps_unique_sessions_and_marks_incomplete(self):
+        page={'chat_sessions':[{'id':'a','title':'保留已读会话','updated_at':1}],'has_more':True}
+        transport=FakeTransport([page,page])
+        sessions,summary=sync_history('deepseek','secret',list_only=True,options=self.options(),transport=transport)
+        self.assertEqual([s['id'] for s in sessions],['a'])
+        self.assertFalse(summary['pagination_complete']);self.assertTrue(summary['warnings'])
+        self.assertEqual(len(transport.calls),2)
+
+    def test_deepseek_picker_without_cursor_preserves_rows_but_never_claims_complete(self):
+        sessions,summary=sync_history('deepseek','secret',list_only=True,options=self.options(),transport=FakeTransport([
+            {'chat_sessions':[{'id':'a'}],'has_more':True}]))
+        self.assertEqual(len(sessions),1);self.assertFalse(summary['pagination_complete'])
+
     def test_deepseek_history_truncation_rejected(self):
         with self.assertRaisesRegex(SyncError,'后续页'):
             sync_history('deepseek','secret',conversation_ids=['a'],options=self.options(),
@@ -109,6 +122,22 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(SyncError) as error:
             checked_payload('deepseek', {'code':40003,'msg':'secret-token'})
         self.assertNotIn('secret-token',str(error.exception))
+
+    def test_doubao_im_declares_required_utf8_encoding_on_list_and_message_reads(self):
+        client=HistoryTransport('doubao','sessionid=secret')
+        with patch.object(client.opener,'open') as opened:
+            response=opened.return_value.__enter__.return_value
+            response.status=200;response.read.return_value=b'{"status_code":0}'
+            for path in ('/im/chain/recent_conv','/im/chain/single'):
+                client.request(path,body={'cmd':3200 if path.endswith('recent_conv') else 3100})
+                request=opened.call_args.args[0]
+                self.assertEqual(request.get_header('Content-type'),'application/json; encoding=utf-8')
+
+    def test_doubao_unsupported_encoding_is_not_reported_as_a_login_failure(self):
+        with self.assertRaisesRegex(SyncError,'请求编码.*712012002') as error:
+            checked_payload('doubao',{'status_code':712012002,'status_desc':'PRIVATE_PROVIDER_TEXT'})
+        self.assertNotIn('登录',str(error.exception))
+        self.assertNotIn('PRIVATE_PROVIDER_TEXT',str(error.exception))
 
     def test_offline_har_only_copies_chat_messages(self):
         payload={'code':0,'data':{'biz_code':0,'biz_data':{'chat_session':{'id':'c','title':'test'},

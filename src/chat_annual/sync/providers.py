@@ -132,11 +132,12 @@ def doubao_conversation(session, raw):
 
 
 def sync_history(provider, credential, *, options=None, query=None, conversation_ids=None,
-                 progress=None, check_cancel=None, transport=None):
+                 progress=None, check_cancel=None, transport=None, list_only=False, session_items=None):
     options = options or SyncOptions()
     options.validate()
     transport = transport or HistoryTransport(provider, credential, query=doubao_query(query) if provider == "doubao" else query)
     warnings, sessions, seen = [], [], set()
+    listing_complete = True
     requests = 0
     def request(path, **kwargs):
         nonlocal requests
@@ -163,7 +164,11 @@ def sync_history(provider, credential, *, options=None, query=None, conversation
         seen.add(cid)
         sessions.append({**session, 'id': cid})
         return True
-    if conversation_ids:
+    if session_items is not None:
+        for session in session_items:
+            add(session)
+        warnings.append('只读取了用户选中的会话。')
+    elif conversation_ids:
         for cid in conversation_ids:
             add({'id': str(cid)})
         warnings.append('仅同步了手动指定的会话，不能代表整个账号。')
@@ -197,13 +202,26 @@ def sync_history(provider, credential, *, options=None, query=None, conversation
                 if not has_more(payload):
                     break
                 if not rows or not added:
+                    if list_only and sessions:
+                        listing_complete=False
+                        warnings.append('DeepSeek 列表分页未推进；当前仅展示已读取的会话，可能遗漏较早记录。可选择这些会话分析，完整历史请使用官方导出。')
+                        break
                     raise SyncError('DeepSeek 返回重复或空分页，无法确认完整历史；请改用官方导出。')
                 next_cursor = rows[-1].get('updated_at')
                 if next_cursor is None or next_cursor == cursor:
+                    if list_only and sessions:
+                        listing_complete=False
+                        warnings.append('DeepSeek 未返回可用的下一页游标；当前列表不完整，可选择已读取会话分析。')
+                        break
                     raise SyncError('DeepSeek 分页缺少有效游标；未写入不完整档案。')
                 cursor = next_cursor
             else:
+                if list_only and sessions:
+                    listing_complete=False
+                    warnings.append('DeepSeek 列表达到读取页数上限，当前列表不完整。')
+                    break
                 raise SyncError('DeepSeek 会话列表达到页数上限，未写入不完整档案。')
+            if not listing_complete:break
     elif provider == 'doubao':
         version = 0
         for page in range(options.max_pages):
@@ -220,7 +238,8 @@ def sync_history(provider, credential, *, options=None, query=None, conversation
             added = 0
             for row in rows:
                 conv = row.get('conversation', {})
-                added += add({'id': conv.get('conversation_id'), 'title': conv.get('name')})
+                added += add({'id': conv.get('conversation_id'), 'title': conv.get('name'),
+                              'updated_at': timestamp(conv.get('update_time')), 'created_at': timestamp(conv.get('create_time'))})
             if not has_more(body):
                 break
             if not rows or not added or not body.get('next_conv_version'):
@@ -233,6 +252,9 @@ def sync_history(provider, credential, *, options=None, query=None, conversation
             raise SyncError('豆包会话列表达到页数上限，未写入不完整档案。')
     else:
         raise ValueError('Unsupported website provider')
+    if list_only:
+        return sessions, {'provider': provider, 'requests': requests, 'pagination_complete': listing_complete,
+                          'account_complete': False, 'warnings':warnings}
     conversations = []
     for session in sessions:
         if provider == 'chatgpt':
@@ -282,7 +304,7 @@ def sync_history(provider, credential, *, options=None, query=None, conversation
     for conv in conversations:
         conv.messages.sort(key=lambda m: parse_datetime(m.created_at) or datetime.min)
         for message in conv.messages:
-            message.metadata['sync_scope'] = 'specified-conversations' if conversation_ids else 'provider-history-endpoints'
+            message.metadata['sync_scope'] = 'specified-conversations' if conversation_ids or session_items is not None else 'provider-history-endpoints'
     return conversations, {'provider': provider, 'conversations': len(conversations),
         'messages': sum(len(c.messages) for c in conversations), 'requests': requests,
         'pagination_complete': True, 'account_complete': False,

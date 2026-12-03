@@ -20,6 +20,15 @@ def build_report(messages, *, year=None, mode='local', config=None,
     analysis = analyze_messages(selected, AnalysisOptions(year=year))
     if mode == 'local':
         insights = local_insights(analysis)
+        from .annual_recap import annual_recap
+        recap=annual_recap(selected,analysis)
+        insights['annual_recap']=recap
+        insights['evidence_refs']=recap['evidence_refs']
+        insights['persona']={'name':'你的提问方式','description':recap['signature']}
+        insights['themes']=recap['themes']
+        insights['recommendations']=recap['actions']
+        insights['surprising_patterns']=recap['shifts'] or [
+            f"{len(recap['revisited'])} 段代表会话在不同日期被再次回访。",recap['limits']]
     elif mode == 'professional':
         insights = generate_professional_insights(analysis, selected, config or LlmConfig.from_env(),
             max_chars=max_chars, max_requests=max_requests, language=language, progress=progress, cache=cache, check_cancel=check_cancel, review_config=review_config)
@@ -34,7 +43,9 @@ def build_report(messages, *, year=None, mode='local', config=None,
                                         max_messages=max_messages, max_chars=max_chars, language=language)
     else:
         raise ValueError(f'Unknown analysis mode: {mode}')
-    if mode in {'full', 'professional'}:
+    from .story_engine import assemble_editorial
+    insights=assemble_editorial(selected,analysis,insights,mode)
+    if insights.get('evidence_refs'):
         refs = set(insights.get('evidence_refs', []))
         insights['evidence_index'] = {
             f'm{i + 1}': {'platform': m.platform, 'conversation_id': m.conversation_id,

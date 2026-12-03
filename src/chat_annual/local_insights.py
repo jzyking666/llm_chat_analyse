@@ -1,6 +1,7 @@
 """Explain deterministic measurements without inventing biographical conclusions."""
 from collections import Counter
 from datetime import date
+import re
 from .topic_groups import group_conversations
 
 TOPICS = {
@@ -12,13 +13,18 @@ TOPICS = {
 }
 
 
+def topic_matches(text):
+    return [name for name,words in TOPICS.items() if any(
+        re.search(r'\b'+re.escape(w)+r'\b',text,re.I) if w.isascii() else w in text for w in words)]
+
+
 def enrich_analysis(analysis, messages):
     user = [m for m in messages if m.role == 'user']
     topics = Counter()
     monthly = {}
     for m in user:
         text = m.content.lower()
-        matches = [name for name, words in TOPICS.items() if any(w in text for w in words)]
+        matches = topic_matches(text)
         topics.update(matches or ['其他 / 未识别'])
         if m.created_at:
             monthly.setdefault(m.created_at[:7], Counter()).update(matches or ['其他 / 未识别'])

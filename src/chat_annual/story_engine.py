@@ -1,0 +1,145 @@
+"""Choose notable archive events before writing a retrospective about them."""
+from collections import Counter, defaultdict
+from statistics import median
+import re
+
+from .models import parse_datetime
+from .local_insights import topic_matches
+from .llm import redact_sensitive_text
+
+
+def select_stories(messages):
+    users=[(i,m) for i,m in enumerate(messages,1) if m.role=='user' and m.content.strip() and not m.metadata.get('role_inferred')]
+    groups=defaultdict(list);days=defaultdict(list);months=defaultdict(Counter);platforms=defaultdict(list)
+    def clean(value,n=160):return redact_sensitive_text(str(value))[:n]
+    def quote(pair):
+        i,m=pair
+        return {'ref':f'm{i}','text':clean(m.content),'platform':clean(m.platform,60),
+                'title':clean(m.title or '未命名会话',80),'date':m.created_at}
+    for pair in users:
+        i,m=pair;groups[(m.platform,m.conversation_id)].append(pair)
+        platforms[m.platform].append(pair)
+        dt=parse_datetime(m.created_at)
+        if dt:
+            days[dt.date().isoformat()].append(pair)
+            months[dt.strftime('%Y-%m')].update(topic_matches(m.content))
+    candidates=[]
+    def add(kind,title,body,metric,label,pairs,score,caveat=''):
+        candidates.append({'kind':kind,'title':title,'body':body,'metric':str(metric),'metric_label':label,
+            'evidence':[quote(p) for p in pairs[:3]],'score':score,'caveat':caveat or '只描述所选聊天记录，不推断现实中的完成情况。'})
+    if groups:
+        key,items=max(groups.items(),key=lambda row:len(row[1]))
+        if len(items)>=3:
+            label=clean(next((m.title for _,m in items if m.title),'这段会话'),70)
+            share=round(len(items)/len(users)*100)
+            add('deep_thread','有些问题，你没有停在第一问',f'「{label}」里，你发出了 {len(items)} 条消息，占本次用户发言的 {share}%。从开头到后续提问，这段记录适合连起来读。',
+                len(items),'次用户发言',[items[0],items[-1]],80+min(len(items),30),'消息多表示互动深入，不等于问题已解决；分支也可能被计入。')
+    returns=[]
+    for key,items in groups.items():
+        dated=sorted((p for p in items if parse_datetime(p[1].created_at)),key=lambda p:parse_datetime(p[1].created_at))
+        for first,second in zip(dated,dated[1:]):
+            gap=(parse_datetime(second[1].created_at).date()-parse_datetime(first[1].created_at).date()).days
+            if gap>=7:returns.append((gap,first,second))
+    if returns:
+        gap,first,second=max(returns,key=lambda item:item[0])
+        label=clean(first[1].title or second[1].title or '这段会话',70)
+        add('return','这个话题，还有下一集',f'「{label}」里，两次相邻的用户发言相隔 {gap} 天。你后来又把它翻了出来。下面是间隔前后的原话。',gap,'天后再次出现',[first,second],95,
+            '只计算这段会话的记录间隔，不能据此判断期间没有继续处理该问题。')
+    if len(days)>=2:
+        day,items=max(days.items(),key=lambda row:len(row[1]))
+        if len(items)>=3:
+            typical=median(len(rows) for rows in days.values())
+            add('busy_day','把日历翻到这一天',f'{day}，你留下 {len(items)} 条用户消息，涉及 {len({(m.platform,m.conversation_id) for _,m in items})} 段会话。记录中活跃日的中位数是 {typical:g} 条。',len(items),'条用户消息',[items[0],items[-1]],70,
+                '按 UTC 日期统计；消息量不是使用时长或效率。')
+    ranked_months=[]
+    for month,counts in sorted(months.items()):
+        ranking=counts.most_common()
+        if ranking and ranking[0][1]>=2 and (len(ranking)==1 or ranking[0][1]>ranking[1][1]):
+            ranked_months.append((month,ranking[0]))
+    for before,after in zip(ranked_months,ranked_months[1:]):
+        if before[1][0]!=after[1][0]:
+            pairs=[]
+            for month,(theme,_) in (before,after):
+                pairs.append(next(p for p in users if p[1].created_at and p[1].created_at.startswith(month) and theme in topic_matches(p[1].content)))
+            add('pivot','你的问题，换了一个方向',f'{before[0]} 的主要主题线索是「{before[1][0]}」（{before[1][1]} 条），到 {after[0]} 变成「{after[1][0]}」（{after[1][1]} 条）。',after[0],'新的章节',pairs,85,
+                '关键词规则识别；只比较有足够记录且首位无并列的月份，不证明兴趣或能力发生变化。')
+            break
+    if len(users)>=3:
+        longest=max(users,key=lambda p:len(p[1].content));length=len(longest[1].content)
+        typical=median(len(m.content) for _,m in users)
+        if length>=120 and length>=typical*2:
+            add('long_prompt','这次，你把背景交代得很认真',f'这一条提问写了 {length} 字符；本次用户消息长度的中位数为 {typical:g} 字符。它适合作为你提供上下文的一个例子。',length,'字符的上下文',[longest],65,
+                '字符数包含粘贴资料和代码，不直接代表提示词质量。')
+    phrases=('继续','详细一点','举个例子','为什么','对比一下','帮我整理','改成','再来')
+    repeated=[(phrase,sum(phrase in m.content for _,m in users)) for phrase in phrases]
+    phrase,count=max(repeated,key=lambda p:p[1]) if users else ('',0)
+    if count>=3:
+        add('phrase',f'你的对话里，常有一句「{phrase}」',f'{len(users)} 条明确用户消息中，{count} 条出现了「{phrase}」。这是一条可观察的语言习惯，不是性格标签。',count,'次出现在用户消息中',
+            [p for p in users if phrase in p[1].content][:2],75)
+    affinities=[]
+    for platform,items in platforms.items():
+        counts=Counter(name for _,m in items for name in topic_matches(m.content))
+        ranking=counts.most_common()
+        if len(items)>=3 and ranking and ranking[0][1]>=2 and (len(ranking)==1 or ranking[0][1]>ranking[1][1]):
+            theme,hits=ranking[0]
+            affinities.append((platform,theme,hits,len(items),next(p for p in items if theme in topic_matches(p[1].content))))
+    if len(affinities)>=2:
+        first=affinities[0];second=next((item for item in affinities[1:] if item[1]!=first[1]),None)
+        if second:
+            a,b=first,second
+            add('toolbox','同一张桌上，几种不同的工具',f'{clean(a[0],60)} 的 {a[3]} 条用户消息中，有 {a[2]} 条命中「{a[1]}」；{clean(b[0],60)} 的 {b[3]} 条里，有 {b[2]} 条命中「{b[1]}」。不同窗口里，你留下了不一样的问题。',
+                len(platforms),'个平台留下记录',[a[4],b[4]],72,
+                '只描述导入样本中的关键词分布，不代表平台能力、效率或用户有意分工。')
+    # Different stories may share a source; avoid presenting identical source sets
+    # as several separate discoveries on a small archive.
+    chosen=[];seen=set()
+    for item in sorted(candidates,key=lambda s:-s['score']):
+        key=tuple(sorted(e['ref'] for e in item['evidence']))
+        if key in seen:continue
+        seen.add(key);chosen.append(item)
+        if len(chosen)==5:break
+    if not chosen and users:
+        pair=users[0]
+        add('opening','从这一个问题开始',f'目前有 {len(users)} 条明确用户消息，还不足以挑出稳定的习惯。先留住这一条原话，更多记录导入后再比较。',len(users),'条明确用户消息',[pair],0,
+            '小样本只展示原文，不生成使用风格、趋势或人群排名。')
+        chosen=candidates[-1:]
+    return chosen
+
+
+def assemble_editorial(messages,analysis,insights,mode):
+    if mode!='local':insights['model_evidence_refs']=list(insights.get('evidence_refs',[]))
+    if 'annual_recap' not in insights:
+        from .annual_recap import annual_recap
+        insights['annual_recap']=annual_recap(messages,analysis)
+    if not insights.get('recommendations'):
+        insights['recommendations']=insights['annual_recap']['actions']
+    stories=select_stories(messages)
+    # Audited findings take precedence; raw discarded drafts never enter stories.
+    findings=[]
+    if mode=='professional':
+        ledger={f['id']:f for f in insights.get('evidence_ledger',[])}
+        for section in insights.get('professional_sections',[]):
+            for finding in section['findings'][:1]:
+                evidence=[e for fid in finding['fact_ids'] for e in ledger.get(fid,{}).get('evidence',[])]
+                findings.append({'kind':'reviewed','title':section['title'],'body':finding['statement'],
+                    'evidence':[{'ref':e['ref'],'text':e['quote'],'platform':e['platform'],'date':e['date'],'title':'原文证据'} for e in evidence[:3]],
+                    'caveat':finding.get('caveat') or section['limitation'],'metric':'','metric_label':'模型分析 · 已复核'})
+    elif mode=='full':
+        for item in insights.get('deep_dive',[])[:4]:
+            refs=item.get('evidence_refs',[])
+            if refs:
+                findings.append({'kind':'model','title':item['name'],'body':item['summary'],
+                    'evidence':[{'ref':r,'text':'','platform':'','date':None,'title':'来源索引'} for r in refs[:3]],
+                    'caveat':item.get('limitations') or '模型推断，引用存在不等于结论已经过语义复核。','metric':'','metric_label':'模型解读 · 待核对'})
+    insights['editorial']={'version':1,'stories':stories,'findings':findings,
+        'note':'先筛选可计算的事件，再组织叙述；本地观察和模型解读分别标注。'}
+    refs=list(dict.fromkeys(insights.get('evidence_refs',[])+insights['annual_recap'].get('evidence_refs',[])+[e['ref'] for s in stories for e in s['evidence']]))
+    insights['evidence_refs']=refs
+    if mode=='local':
+        lead=stories[0] if stories else None
+        insights['year_title']=lead['title'] if lead else '这段记录，值得慢慢翻'
+        insights['tagline']='你的问题、回访，以及那些没有停在第一问的对话。'
+        insights['narrative_summary']=(' '.join(s['body'] for s in stories[:2]) if stories else '当前没有明确的用户消息，先保留用量统计，不生成个人故事。')
+        insights['surprising_patterns']=[s['body'] for s in stories[:3]]
+        insights['share_card'].update(headline=insights['year_title'],subhead='基于所选记录的本地回顾')
+    return insights

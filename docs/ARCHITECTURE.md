@@ -92,3 +92,17 @@ Local TF-IDF grouping runs over at most 8000 characters of user text per convers
 `professional.py` replaces lossy narrative-only reduction with a bounded evidence ledger: extract candidates per chunk, validate exact quote spans against that chunk and attach local role/date/platform, select evidence round-robin by month per dimension, synthesize findings, then audit them. Only uniquely supported review decisions remain in the public narrative. Actions must cite facts underlying retained findings. Extraction and selection limits are reported; input quote validity is not semantic truth. An optional distinct reviewer uses its own LlmConfig/key with no key fallback.
 
 `model_transport.py` transforms the common text request into OpenAI-compatible, Anthropic Messages or Gemini generateContent protocol. Cache identity includes API format/version, output limit and workspace. `evaluation.py` checks exact quotes against source identities and supporting review links, and can apply simple human-authored regression assertions. It intentionally emits no professional-quality score.
+
+## V0.6 account selection
+
+`sync_history(list_only=True)` separates metadata enumeration from body reads, retaining the same pagination checks. `AccountConnections` keeps credentials in memory with TTL and exposes only sanitized session metadata. Selection IDs are validated against the enumerated list. `session_items` permits reading selected sessions while preserving their titles without refetching the whole directory.
+
+`JobManager.create_account_analysis` reads selected bodies in the background, validates returned platform/conversation identity, then atomically snapshots them and calls the existing pipeline. It never reads or merges the global archive for this path. Resume reuses the snapshot; if reading failed before snapshot creation, the user reconnects the source account.
+
+The optional Playwright official-login window listens only for successful same-provider history-list responses, retaining the successful request's query parameters and application headers in memory without serializing browser auth state. The browser stays alive and history requests run through its same-origin fetch transport on the owner thread, dispatched from workers via queues. Site validation remains user-controlled. Browser login and the separate urllib adapter still require live-account acceptance.
+
+## V0.6.1 browser session lifecycle
+
+A visitor device cookie plus an empty list is no longer accepted as Doubao account authentication. `BrowserHistorySession` owns Playwright on one dedicated thread and stays alive until disconnect/expiry/window closure. Other workers enqueue only allowlisted history requests; the owning page performs same-origin fetch with browser-managed cookies, redirect denial, a response size limit and timeout. Account selection and resume carry this in-memory transport separately from serialized task metadata. Browser mode never falls back to urllib after authentication.
+
+V0.6.2 reuses the successful initial Doubao list response once and preserves the official query, application headers and additional body fields on subsequent list pagination. A failed enumeration retains the live transport and exposes an authenticated retry action. Only a failed connection with a live browser can retry. `/api/runtime` reports the loaded backend version and browser protocol, allowing new frontend assets to detect an old Python process.

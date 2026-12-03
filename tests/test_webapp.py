@@ -1,5 +1,6 @@
 import base64
 import json
+import importlib.util
 import re
 import tempfile
 import threading
@@ -53,6 +54,68 @@ class WebAppTests(unittest.TestCase):
                 return value
             time.sleep(.02)
         self.fail('Background job did not finish')
+
+    def test_runtime_reports_loaded_backend_and_retry_requires_live_failed_browser(self):
+        runtime=self.get('/api/runtime')
+        self.assertEqual(runtime['version'],'0.8.0')
+        self.assertEqual(runtime['browser_history_protocol'],5)
+        self.assertNotIn('credential',json.dumps(runtime))
+        with patch('chat_annual.connections.open_browser_session') as login,patch(
+            'chat_annual.connections.sync_history',side_effect=[RuntimeError('会话列表读取失败（状态码 7）'),([{'id':'retry-a'}],{})]):
+            login.return_value.stopped.is_set.return_value=False
+            connection=self.post('/api/connections',{'provider':'doubao','method':'browser'})
+            try:
+                for _ in range(100):
+                    failed=self.get('/api/connections/'+connection['id'])
+                    if failed['state']=='failed':break
+                    time.sleep(.01)
+                self.assertTrue(failed['can_retry']);login.return_value.close.assert_not_called()
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    self.post('/api/connections/'+connection['id']+'/retry',{},token='wrong')
+                self.assertEqual(exc.exception.code,403)
+                self.post('/api/connections/'+connection['id']+'/retry',{})
+                for _ in range(100):
+                    state=self.get('/api/connections/'+connection['id'])
+                    if state['state']!='connecting':break
+                    time.sleep(.01)
+                self.assertEqual(state['state'],'ready');login.assert_called_once()
+            finally:self.post('/api/connections/'+connection['id']+'/disconnect',{})
+
+    @unittest.skipUnless(importlib.util.find_spec('playwright'),'Optional Playwright dependency not installed')
+    def test_browser_ui_detects_old_backend_and_retries_list_without_relogin(self):
+        from playwright.sync_api import sync_playwright,expect
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch(headless=True)
+            try:
+                page=browser.new_page()
+                page.goto(self.base)
+                expect(page.locator('#runtimeStatus')).to_have_text('服务版本 0.8.0')
+                page.locator('#accountProvider').select_option('chatgpt')
+                expect(page.locator('#chatgptLoginHelp')).to_be_visible()
+                page.locator('#openFileImport').click()
+                self.assertTrue(page.locator('#fileImportPanel').evaluate('(node)=>node.open'))
+                page.locator('#accountProvider').select_option('doubao')
+                expect(page.locator('#chatgptLoginHelp')).to_be_hidden()
+                page.route('**/api/runtime',lambda route:route.fulfill(status=404,content_type='application/json',body='{}'))
+                page.locator('#connectAccount').click()
+                expect(page.locator('#status')).to_contain_text('后端服务需要重启')
+                page.unroute('**/api/runtime')
+                with patch('chat_annual.connections.open_browser_session') as login,patch(
+                    'chat_annual.connections.sync_history',side_effect=[RuntimeError('会话列表读取失败（状态码 7）'),([{'id':'ui-a','title':'界面重试会话'}],{})]):
+                    login.return_value.stopped.is_set.return_value=False
+                    page.locator('#connectMethod').select_option('browser')
+                    page.locator('#connectAccount').click()
+                    expect(page.locator('#retryAccount')).to_be_visible()
+                    expect(page.locator('#accountStatus')).to_contain_text('状态码 7')
+                    login.return_value.close.assert_not_called()
+                    page.locator('#retryAccount').click()
+                    expect(page.locator('#conversationList')).to_contain_text('界面重试会话')
+                    expect(page.locator('#retryAccount')).to_be_hidden()
+                    login.assert_called_once()
+                    page.locator('#disconnectAccount').click()
+                    expect(page.locator('#accountStatus')).to_contain_text('已断开账号连接')
+                    login.return_value.close.assert_called_once()
+            finally:browser.close()
 
     def test_async_analysis_and_result_survive_a_new_request(self):
         content=Path('examples/sample_conversations.json').read_bytes()
@@ -116,6 +179,40 @@ class WebAppTests(unittest.TestCase):
         self.assertIn('计划开发',evidence['message']['content'])
         metadata=json.dumps(self.get('/api/jobs'))
         self.assertNotIn('PRIVATE_REVIEW_KEY',metadata);self.assertNotIn('PRIVATE_ANALYSIS_KEY',metadata)
+
+    def test_connect_select_analyze_only_selected_conversation(self):
+        sessions=[{'id':'choose-a','title':'选择这一段'},{'id':'leave-b','title':'不读取这一段'}]
+        with patch('chat_annual.connections.sync_history',return_value=(sessions,{
+            'pagination_complete':False,'warnings':['列表不完整，可能遗漏较早记录。']})) as listing:
+            connection=self.post('/api/connections',{'provider':'doubao','credential':'PRIVATE_ACCOUNT_COOKIE'})
+            until=time.monotonic()+3
+            state=connection
+            while state['state']=='connecting' and time.monotonic()<until:
+                time.sleep(.01);state=self.get('/api/connections/'+connection['id'])
+        self.assertTrue(listing.call_args.kwargs['list_only'])
+        self.assertEqual(state['state'],'ready')
+        self.assertIn('列表不完整',state['message'])
+        self.assertNotIn('PRIVATE_ACCOUNT_COOKIE',json.dumps(state))
+        conv=Conversation(id='choose-a',platform='doubao',title='选择这一段');conv.add_message('user','只读取选中的内容')
+        with patch('chat_annual.jobs.sync_history',return_value=([conv],{'messages':1})) as reading:
+            job=self.post('/api/analysis-jobs',{'connection_id':connection['id'],'selected_ids':['choose-a'],'mode':'local'})
+            self.assertEqual(self.finish_job(job)['state'],'completed')
+        self.assertEqual(reading.call_args.kwargs['session_items'],[{'id':'choose-a','title':'选择这一段','updated_at':None,'created_at':None}])
+        report=self.get('/api/jobs/'+job['id']+'/result')['report']
+        self.assertEqual(report['analysis']['total_messages'],1)
+        self.assertEqual(report['analysis']['total_conversations'],1)
+        self.assertFalse(report['insights']['coverage']['listing_complete'])
+        self.assertIn('未确认完整',report['insights']['coverage']['note'])
+        self.assertIn('选择这一段',json.dumps(report,ensure_ascii=False))
+        for selected in ([],['unknown-id']):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post('/api/analysis-jobs',{'connection_id':connection['id'],'selected_ids':selected,'mode':'local'})
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.get('/api/connections/'+connection['id'],token='bad')
+        self.assertEqual(error.exception.code,403)
+        self.post('/api/connections/'+connection['id']+'/disconnect',{})
+        with self.assertRaises(urllib.error.HTTPError):self.get('/api/connections/'+connection['id'])
+        self.assertNotIn('PRIVATE_ACCOUNT_COOKIE',''.join(p.read_text() for p in Path(self.temp.name).rglob('*.json')))
 
     def test_page_and_upload_analyze_download_payload(self):
         self.assertIn('每一次提问', self.page)

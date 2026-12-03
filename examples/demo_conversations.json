@@ -1,0 +1,386 @@
+{
+  "demo": "虚构数据，仅供界面预览",
+  "conversations": [
+    {
+      "id": "独立项目：把聊天变成手记",
+      "title": "独立项目：把聊天变成手记",
+      "platform": "deepseek",
+      "messages": [
+        {
+          "id": "demo-user-0",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "我想用 Python 做一个聊天记录分析工具，先解释 JSON 导入应该如何设计。",
+          "created_at": "2026-01-04T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-0",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-01-04T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-1",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "继续，先实现格式转换，用户和助手的角色不能弄反。",
+          "created_at": "2026-01-04T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-1",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-01-04T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-2",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "继续修复这个错误：中文导入以后乱码了，给我可重复的测试方法。",
+          "created_at": "2026-01-04T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-2",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-01-04T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-3",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "再来一个边界情况，重复导入应该怎样去重？",
+          "created_at": "2026-01-05T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-3",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-01-05T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-4",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "前面导入的代码我又打开了。继续，我想让它能保留不同平台的会话。",
+          "created_at": "2026-02-18T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-4",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-02-18T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-5",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "请对比用 SQLite 和 JSONL 保存记录的优缺点，先不要写代码。",
+          "created_at": "2026-02-18T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-5",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-02-18T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-6",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "这次先保留 JSONL。解释这个 API 报错的原因，给出排查步骤。",
+          "created_at": "2026-02-18T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-6",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-02-18T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-7",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "user",
+          "content": "继续完善报告。我想看到具体的提问变化，不是一些通用的夸奖。",
+          "created_at": "2026-03-02T10:00:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-7",
+          "conversation_id": "独立项目：把聊天变成手记",
+          "platform": "deepseek",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-03-02T10:01:00",
+          "model": null,
+          "title": "独立项目：把聊天变成手记",
+          "source_path": null,
+          "metadata": {}
+        }
+      ]
+    },
+    {
+      "id": "出发前，做一份慢一点的旅行计划",
+      "title": "出发前，做一份慢一点的旅行计划",
+      "platform": "doubao",
+      "messages": [
+        {
+          "id": "demo-user-8",
+          "conversation_id": "出发前，做一份慢一点的旅行计划",
+          "platform": "doubao",
+          "role": "user",
+          "content": "推荐一个三天的旅行计划，我更想走街巷、看电影和听音乐，不想一天跑十个景点。",
+          "created_at": "2026-03-08T10:00:00",
+          "model": null,
+          "title": "出发前，做一份慢一点的旅行计划",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-8",
+          "conversation_id": "出发前，做一份慢一点的旅行计划",
+          "platform": "doubao",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-03-08T10:01:00",
+          "model": null,
+          "title": "出发前，做一份慢一点的旅行计划",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-9",
+          "conversation_id": "出发前，做一份慢一点的旅行计划",
+          "platform": "doubao",
+          "role": "user",
+          "content": "对比两条旅行路线，留出下雨时在咖啡馆休息的方案。",
+          "created_at": "2026-03-09T10:00:00",
+          "model": null,
+          "title": "出发前，做一份慢一点的旅行计划",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-9",
+          "conversation_id": "出发前，做一份慢一点的旅行计划",
+          "platform": "doubao",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-03-09T10:01:00",
+          "model": null,
+          "title": "出发前，做一份慢一点的旅行计划",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-10",
+          "conversation_id": "出发前，做一份慢一点的旅行计划",
+          "platform": "doubao",
+          "role": "user",
+          "content": "推荐几家可以看看书的地方，预算和交通请分开列出来。",
+          "created_at": "2026-03-09T10:00:00",
+          "model": null,
+          "title": "出发前，做一份慢一点的旅行计划",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-10",
+          "conversation_id": "出发前，做一份慢一点的旅行计划",
+          "platform": "doubao",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-03-09T10:01:00",
+          "model": null,
+          "title": "出发前，做一份慢一点的旅行计划",
+          "source_path": null,
+          "metadata": {}
+        }
+      ]
+    },
+    {
+      "id": "给未来自己的写作练习",
+      "title": "给未来自己的写作练习",
+      "platform": "chatgpt",
+      "messages": [
+        {
+          "id": "demo-user-11",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "user",
+          "content": "帮我写一段文章开头。不要宏大的道理，就从桌上那杯已经凉掉的咖啡开始。",
+          "created_at": "2026-04-05T10:00:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-11",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-04-05T10:01:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-12",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "user",
+          "content": "继续润色，删掉空泛的形容词，保留具体动作。",
+          "created_at": "2026-04-05T10:00:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-12",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-04-05T10:01:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-13",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "user",
+          "content": "翻译这段文字，同时解释你为什么没有直译这一个句子。",
+          "created_at": "2026-04-06T10:00:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-13",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-04-06T10:01:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-user-14",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "user",
+          "content": "再来一个写作版本，把结尾收得轻一点，不要替读者总结情绪。",
+          "created_at": "2026-04-12T10:00:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        },
+        {
+          "id": "demo-assistant-14",
+          "conversation_id": "给未来自己的写作练习",
+          "platform": "chatgpt",
+          "role": "assistant",
+          "content": "这是用于界面演示的虚构回答，不代表真实对话或完成结果。",
+          "created_at": "2026-04-12T10:01:00",
+          "model": null,
+          "title": "给未来自己的写作练习",
+          "source_path": null,
+          "metadata": {}
+        }
+      ]
+    }
+  ]
+}
