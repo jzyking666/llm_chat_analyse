@@ -13,6 +13,26 @@ def user(text,day=None,cid='a',**kwargs):
 
 
 class StoryEngineTests(unittest.TestCase):
+    def test_decision_requires_both_named_comparison_and_explicit_choice(self):
+        before = user('对比 SQLite 和 JSONL。','2025-01-01')
+        after = user('这次先保留 JSONL。','2025-01-02')
+        story = select_stories([after,before])[0]
+        self.assertEqual(story['kind'],'decision')
+        self.assertIn('JSONL',story['title'])
+        self.assertEqual([r['ref'] for r in story['evidence']],['m2','m1'])
+        for text in ['先保留 MySQL。','如果我选 JSONL 会怎样？','先保留 JSONL？']:
+            stories = select_stories([before,user(text,'2025-01-02')])
+            self.assertFalse(any(s['kind']=='decision' for s in stories))
+
+    def test_keepsake_uses_distinct_threads_and_explicit_redacted_user_lines(self):
+        messages = [user('联系 me@example.com。','2025-01-01'),user('这是同一段对话的另一句。'),
+                    user('这是另一段独立对话。',cid='b'),user('这个角色其实不明确。',cid='c',metadata={'role_inferred':True})]
+        _, insights = build_report(messages)
+        lines = insights['editorial']['keepsake']
+        self.assertEqual([line['ref'] for line in lines],['m1','m3'])
+        self.assertNotIn('me@example.com',str(lines))
+        self.assertTrue(all(line['ref'] in insights['evidence_index'] for line in lines))
+
     def test_empty_model_output_does_not_generate_a_fake_personality_or_topic(self):
         from chat_annual.llm import normalize_llm_insights
         result=normalize_llm_insights({}, {'total_messages':5,'total_conversations':2,'top_terms':[('宇宙',10)]})

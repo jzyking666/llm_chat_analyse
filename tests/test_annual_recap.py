@@ -28,7 +28,7 @@ class AnnualRecapTests(unittest.TestCase):
             self.assertEqual(messages[int(ref[1:])-1].role,'user')
             self.assertIn(ref,insights['evidence_index'])
         rendered=render_html_report(analysis,insights)
-        self.assertIn('把几个片段，重新连起来。',rendered)
+        self.assertIn('如果由你自己写片尾词',rendered)
         self.assertNotIn('<script>项目</script>',rendered)
         self.assertIn('值得回看的对话时刻',render_markdown_report(analysis,llm_insights=insights))
 

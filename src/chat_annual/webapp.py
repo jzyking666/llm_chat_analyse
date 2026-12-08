@@ -8,11 +8,13 @@ import tempfile
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
 
 from .connectors import import_from_path
 from .deep_analysis import full_analysis_plan
 from .html_report import render_html_report
+from .reading_report import render_reading_report
 from .llm import LlmConfig
 from .pipeline import build_report, select_messages
 from .report import render_markdown_report
@@ -41,6 +43,7 @@ def reviewer_from_data(data):
 def make_server(store_path, port=8765):
     store = Path(store_path)
     token = secrets.token_urlsafe(32)
+    reader_token = secrets.token_urlsafe(32)
     lock = threading.Lock()
     jobs = JobManager(store.parent / 'jobs', store, lock)
     accounts = AccountConnections()
@@ -58,6 +61,8 @@ def make_server(store_path, port=8765):
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('X-Frame-Options', 'DENY')
+            if self.path == '/' and status == 200:
+                self.send_header('Set-Cookie', f'AnnualReader{self.server.server_port}={reader_token}; Path=/reports/; HttpOnly; SameSite=Strict')
             self.end_headers()
             self.wfile.write(data)
 
@@ -70,6 +75,25 @@ def make_server(store_path, port=8765):
         def do_GET(self):
             if not self.trusted():
                 self.send(403, '{"error":"Invalid host/origin"}')
+                return
+            if self.path.startswith('/reports/'):
+                cookies = SimpleCookie()
+                try:
+                    cookies.load(self.headers.get('Cookie', ''))
+                except CookieError:
+                    pass
+                reader = cookies.get(f'AnnualReader{self.server.server_port}')
+                if not reader or not secrets.compare_digest(reader.value.encode(), reader_token.encode()):
+                    self.send(403, '<meta charset="utf-8"><a href="/">请先打开本机工作台，再点击查看报告。</a>', 'text/html; charset=utf-8')
+                    return
+                job_id = self.path.removeprefix('/reports/').removesuffix('.html')
+                try:
+                    saved = jobs.result(job_id)['report']
+                    page = render_reading_report(saved['analysis'], saved['insights'], workspace=True)
+                except (ValueError, OSError, KeyError):
+                    self.send(404, '<meta charset="utf-8"><a href="/">报告尚未生成或已移除，返回工作台</a>', 'text/html; charset=utf-8')
+                    return
+                self.send(200, page, 'text/html; charset=utf-8')
                 return
             if self.path.startswith('/api/connections/'):
                 if not secrets.compare_digest(self.headers.get('X-Session-Token',''),token):
@@ -95,6 +119,9 @@ def make_server(store_path, port=8765):
                         result = jobs.get(parts[2])
                     elif len(parts) == 4 and parts[3] == 'result':
                         result = jobs.result(parts[2])
+                        if 'report' in result and 'id="player"' not in result.get('html', ''):
+                            saved = result['report']
+                            result['html'] = render_html_report(saved['analysis'], saved['insights'])
                     elif len(parts) == 5 and parts[3] == 'evidence':
                         result = jobs.result(parts[2])
                         ref = parts[4]
@@ -119,7 +146,7 @@ def make_server(store_path, port=8765):
             elif self.path == '/browser-extension.zip':
                 self.send(200, extension_zip(), 'application/zip')
             elif self.path == '/api/runtime':
-                self.send(200,json.dumps({'version':__version__,'browser_history_protocol':5}))
+                self.send(200,json.dumps({'version':__version__,'browser_history_protocol':5,'report_reader':1}))
             elif self.path == '/api/status':
                 with lock:
                     messages = read_messages_jsonl(store) if store.exists() else []

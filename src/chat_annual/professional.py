@@ -19,7 +19,7 @@ DIMENSIONS = {
     'prompting': '提问和协作方式', 'decisions': '决策与问题解决',
     'friction': '反复出现的障碍与未解决问题', 'platforms': '跨平台使用与时间变化',
 }
-VERSION = 'evidence-review-v2'
+VERSION = 'evidence-review-v3'
 
 
 def professional_plan(messages, max_chars=12000):
@@ -104,6 +104,7 @@ def normalized_findings(raw, available, max_chars):
         statement=trim(item.get('statement'),min(1000,max_chars//8))
         if not ids or not statement: continue
         result.append({'id':f'finding-{len(result)+1}','statement':statement,'fact_ids':ids,
+                       'headline':trim(item.get('headline'),64),
                        'kind':'inference' if item.get('kind')=='inference' else 'observation',
                        'caveat':trim(item.get('caveat'),min(300,max_chars//20))})
     return result
@@ -151,6 +152,8 @@ def generate_professional_insights(analysis,messages,config,*,max_chars=12000,ma
         'dimension must be one of '+','.join(DIMENSIONS)+'. '
         'Copy exact contiguous quotations of 4-180 characters from supplied content, without rewriting redaction. '
         'Each fact needs at least one quote. Distinguish user goals/self-reports from assistant recommendations. '
+        'Prefer a revealing pair of concrete moments: an original constraint and its revision, '
+        'a question brought back later, or a choice between named alternatives. Keep the exact nouns. '
         'status is discussed/attempted/self_reported_completed/unknown. Completed means the USER explicitly '
         'reports completion, not externally verified completion. Preserve contrary evidence and unfinished work. '
         'If role_verified is false, do not attribute that message to the user as a fact. '
@@ -172,13 +175,15 @@ def generate_professional_insights(analysis,messages,config,*,max_chars=12000,ma
         available={f['id']:f for f in selected}
         draft=ask('synthesize',
             'Analyze only these facts for the requested dimension. Schema '
-            '{findings:[{statement,fact_ids:[string],kind:observation|inference,caveat}],'
+            '{findings:[{headline,statement,fact_ids:[string],kind:observation|inference,caveat}],'
             'actions:[{action,success_metric,fact_ids:[string]}]}. '
             'Compare dates/platforms only when facts include a comparison base; missing records are not zero use. '
             'Explain contradictory evidence and alternative explanations. Do not turn absence of mentions '
             'into abandonment, dependency or causation. Use 2-5 precise findings when warranted, no filler. '
             'Actions are future suggestions, not findings. Cite provided fact IDs only. '
             'For each finding prefer a concrete subject, observable behavior, and a meaningful implication. '
+            'Write a short, memorable headline that names an object or dilemma from these facts. '
+            'Tell the scene in the second person. When quotes support it, show what changed between two requests. '
             'Look for the task the user kept returning to, a documented revision, or a tension between goals '
             'and attempts. Use a conversational, quietly playful voice, never generic praise. '
             'An action should be a small experiment with a measurable check, not "keep learning". '
@@ -191,7 +196,7 @@ def generate_professional_insights(analysis,messages,config,*,max_chars=12000,ma
             review=ask('audit',
                 'Act as a skeptical evidence reviewer, not a stylist. Schema '
                 '{decisions:[{finding_id,verdict:supported|overstated|unsupported,reason}]}. '
-                'Assess EACH finding against its cited facts and exact quotations, not against a plausible story. '
+                'Assess BOTH the headline and statement of EACH finding against its cited facts and exact quotations. '
                 'Flag leaps from assistant suggestions to user achievements, causation, mental traits, '
                 'or completion not explicitly stated by the user. An inference can be supported only if '
                 'clearly labelled and bounded by caveats. An unsupported detail makes the whole finding '

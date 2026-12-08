@@ -71,15 +71,16 @@ def build_parser() -> argparse.ArgumentParser:
         default="html",
         help="Report format. Defaults to html.",
     )
+    report_parser.add_argument("--ai", action="store_true", help="AI recap: send selected redacted conversations to your model for evidence-based analysis. Default: offline local recap.")
     report_parser.add_argument(
         "--use-llm",
         action="store_true",
-        help="Use an OpenAI-compatible LLM for structured annual-review insights.",
+        help=argparse.SUPPRESS,
     )
     report_parser.add_argument(
         "--llm-include-content",
         action="store_true",
-        help="Opt in to sending sampled, truncated, redacted message excerpts to the LLM for deeper content analysis.",
+        help=argparse.SUPPRESS,
     )
     report_parser.add_argument(
         "--llm-api-key",
@@ -103,7 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--llm-max-messages",
         type=int,
         default=80,
-        help="Maximum sampled messages sent when --llm-include-content is enabled. Defaults to 80.",
+        help=argparse.SUPPRESS,
     )
     report_parser.add_argument(
         "--llm-max-chars",
@@ -111,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=12000,
         help="Maximum sampled characters sent when --llm-include-content is enabled. Defaults to 12000.",
     )
-    report_parser.add_argument("--llm-full-content", action="store_true", help="Opt in to sending all redacted user/assistant messages in batches.")
+    report_parser.add_argument("--llm-full-content", action="store_true", help=argparse.SUPPRESS)
     report_parser.add_argument("--llm-max-requests", type=int, default=80, help="Hard request limit for full analysis.")
     report_parser.add_argument("--language", choices=["zh", "en"], default="zh")
     report_parser.add_argument("--dry-run", action="store_true", help="Print full-content coverage and request estimate without network access.")
@@ -119,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     report_parser.add_argument("--no-cache", action="store_true", help="Disable local analysis checkpoints.")
     report_parser.add_argument("--llm-api-format", choices=["openai","anthropic","gemini"], help="Native model API format; defaults to CHAT_ANNUAL_API_FORMAT or openai.")
     report_parser.add_argument("--llm-max-output-tokens", type=int, default=8192)
-    report_parser.add_argument("--professional", action="store_true", help="Evidence extraction, dimensional analysis and model-assisted review; requires --use-llm and --llm-full-content.")
+    report_parser.add_argument("--professional", action="store_true", help=argparse.SUPPRESS)
     report_parser.add_argument('--review-model', help='Optional separate model for skeptical review (professional mode).')
     report_parser.add_argument('--review-base-url')
     report_parser.add_argument('--review-api-key', help='Prefer CHAT_ANNUAL_REVIEW_API_KEY to avoid command history.')
@@ -175,6 +176,10 @@ def run_import(args: argparse.Namespace) -> int:
 
 def run_report(args: argparse.Namespace) -> int:
     messages = read_messages_jsonl(args.input)
+    if args.ai:
+        if args.use_llm or args.llm_include_content or args.llm_full_content or args.professional:
+            raise ValueError('--ai 已包含模型分析及正文授权，请单独使用')
+        args.use_llm = args.llm_full_content = args.professional = True
     if args.llm_full_content and args.llm_include_content:
         raise ValueError('Choose either sampled content or full content')
     if (args.llm_full_content or args.llm_include_content) and not args.use_llm:

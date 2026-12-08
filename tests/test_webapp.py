@@ -57,7 +57,7 @@ class WebAppTests(unittest.TestCase):
 
     def test_runtime_reports_loaded_backend_and_retry_requires_live_failed_browser(self):
         runtime=self.get('/api/runtime')
-        self.assertEqual(runtime['version'],'0.8.0')
+        self.assertEqual(runtime['version'],'0.9.0')
         self.assertEqual(runtime['browser_history_protocol'],5)
         self.assertNotIn('credential',json.dumps(runtime))
         with patch('chat_annual.connections.open_browser_session') as login,patch(
@@ -89,7 +89,7 @@ class WebAppTests(unittest.TestCase):
             try:
                 page=browser.new_page()
                 page.goto(self.base)
-                expect(page.locator('#runtimeStatus')).to_have_text('服务版本 0.8.0')
+                expect(page.locator('#runtimeStatus')).to_have_text('服务版本 0.9.0')
                 page.locator('#accountProvider').select_option('chatgpt')
                 expect(page.locator('#chatgptLoginHelp')).to_be_visible()
                 page.locator('#openFileImport').click()
@@ -131,6 +131,62 @@ class WebAppTests(unittest.TestCase):
             self.get('/api/jobs',token='bad')
         self.assertEqual(exc.exception.code,403)
         self.assertIn('pollJobs',self.opener.open(self.base+'/app.js').read().decode())
+
+    @unittest.skipUnless(importlib.util.find_spec('playwright'),'Optional Playwright dependency not installed')
+    def test_two_modes_and_standalone_reader(self):
+        from playwright.sync_api import sync_playwright, expect
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={'width':390,'height':844}, has_touch=True)
+                page.goto(self.base)
+                self.assertEqual(page.locator('#mode option').count(), 2)
+                page.locator('#mode').select_option('professional')
+                expect(page.locator('#consent')).to_be_visible()
+                page.locator('#mode').select_option('local')
+                expect(page.locator('#api_key')).to_be_hidden()
+                page.locator('#fileImportPanel summary').first.click()
+                page.locator('#files').set_input_files('examples/demo_conversations.json')
+                page.locator('#import').click()
+                expect(page.locator('#analysisSource')).to_have_value('local')
+                with page.expect_response(lambda r: r.url.endswith('/api/analysis-jobs')) as created:
+                    page.locator('#analyze').click()
+                job = created.value.json()['id']
+                path = '/reports/'+job+'.html'
+                with self.assertRaises(urllib.error.HTTPError) as exc:
+                    self.opener.open(self.base+path)
+                self.assertEqual(exc.exception.code,403)
+                link = page.locator('#jobs a[href="'+path+'"]')
+                link.click()
+                expect(page.locator('h1')).to_be_visible()
+                self.assertIn(path, page.url)
+                self.assertEqual(page.locator('.slide:visible').count(), 1)
+                page.locator('#next').click()
+                expect(page.locator('#chapters')).to_have_value('2')
+                page.keyboard.press('ArrowRight')
+                expect(page.locator('#chapters')).to_have_value('3')
+                page.reload()
+                expect(page.locator('#chapters')).to_have_value('3')
+                active = page.locator('.slide:visible')
+                self.assertLessEqual(active.evaluate('(el)=>el.scrollWidth'), 390)
+                active.get_by_text('看看依据',exact=True).click()
+                expect(active.locator('details[open]')).to_be_visible()
+                page.evaluate("""() => {
+                  const main=document.querySelector('main');
+                  for (const [type,x] of [['touchstart',280],['touchend',40]]) {
+                    const event=new Event(type,{bubbles:true});
+                    Object.assign(event,{touches:[{clientX:x,clientY:100}],changedTouches:[{clientX:x,clientY:102}]});
+                    main.dispatchEvent(event);
+                  }
+                }""")
+                expect(page.locator('#chapters')).to_have_value('4')
+                page.keyboard.press('End')
+                page.locator('#next').click()
+                expect(page.locator('#chapters')).to_have_value('1')
+                page.go_back()
+                expect(page.locator('#mode')).to_be_visible()
+            finally:
+                browser.close()
 
     def test_async_sync_commits_messages_without_saving_credentials(self):
         conv=Conversation(id='synced',platform='deepseek')
@@ -215,7 +271,7 @@ class WebAppTests(unittest.TestCase):
         self.assertNotIn('PRIVATE_ACCOUNT_COOKIE',''.join(p.read_text() for p in Path(self.temp.name).rglob('*.json')))
 
     def test_page_and_upload_analyze_download_payload(self):
-        self.assertIn('每一次提问', self.page)
+        self.assertIn('你的对话放映室', self.page)
         content = Path('examples/sample_conversations.json').read_bytes()
         payload = {'files': [{'name': 'sample.json', 'data': base64.b64encode(content).decode()}]}
         self.assertGreaterEqual(self.post('/api/import', payload)['messages'], 6)

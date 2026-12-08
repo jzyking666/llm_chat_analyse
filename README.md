@@ -2,7 +2,7 @@
 
 把一个或多个 AI 平台的聊天档案整理成自己的使用回顾：用量、活跃时间、主题变化、提问习惯，以及可选的大模型深入分析。Python 3.10+，运行时无第三方依赖。
 
-当前版本 **0.8.0**：支持文件导入、实验性的 ChatGPT / DeepSeek / 豆包网页登录态只读同步、合并去重、本地 / 模型分析、后台任务和检查点续跑，以及 HTML / Markdown / JSON 报告。网页登录凭据负责读取历史，模型 API key 负责分析，二者分别填写。同步协议来自公开客户端实现，目前通过构造响应验证，尚未经真实账号验收。
+当前版本 **0.9.0**：支持文件导入、实验性的 ChatGPT / DeepSeek / 豆包网页登录态只读同步、合并去重、本地 / 模型分析、后台任务和检查点续跑，以及 HTML / Markdown / JSON 报告。网页登录凭据负责读取历史，模型 API key 负责分析，二者分别填写。同步协议来自公开客户端实现，目前通过构造响应验证，尚未经真实账号验收。
 
 ## 连接账号 → 选择会话 → 开始分析
 
@@ -23,7 +23,7 @@ python3.12 -m venv .venv
 
 之后打开 http://127.0.0.1:8765 ，选择“打开官方网页登录”。使用已有 Cookie / token 的连接方式不需要浏览器组件。登录成功后 Chromium 会保持打开，会话列表和所选消息继续在同一个浏览器环境读取，不再复制 Cookie 到 Python HTTP 客户端。请在读取完成前保持该窗口打开。若平台验证或接口变化，连接仍可能失败；真实账号兼容性尚待验收。
 
-更新代码后必须重启终端中的服务，仅刷新 Safari 不会重新加载 Python 后端。页面应显示“服务版本 0.8.0”。列表读取失败会保留已登录窗口，可处理官网验证后点击“重新读取列表”，无需再次登录；失败提示会标明读取阶段及平台返回的数字状态码。
+更新代码后必须重启终端中的服务，仅刷新 Safari 不会重新加载 Python 后端。页面应显示“服务版本 0.9.0”。列表读取失败会保留已登录窗口，可处理官网验证后点击“重新读取列表”，无需再次登录；失败提示会标明读取阶段及平台返回的数字状态码。
 
 0.6.3 修复豆包历史接口的编码声明：`712012002` 已在官网访客环境确认表示“不支持编码类型”，与账号登录失败不同。浏览器和手工凭据路径均改用官网要求的 `application/json; encoding=utf-8`。
 
@@ -106,13 +106,12 @@ Windows PowerShell 设置模块路径：`$env:PYTHONPATH="src"`，其余命令�
 
 ## 分析方式
 
-| 模式 | 发送至模型的内容 | 请求次数 |
+| 网页选项 | 命令行 | 处理方式 |
 | --- | --- | --- |
-| `--use-llm --llm-full-content --professional` | 脱敏正文提取证据、七维综合、模型辅助复核；可另配复核模型 | 正文批次数 + 至多 14 |
-| 本地（默认） | 无 | 0 |
-| `--use-llm` | 计数、平台 / 模型标签、时间分布等统计；无正文、标题和关键词 | 1 |
-| `--use-llm --llm-include-content` | 统计及最多 80 条脱敏截断消息 | 1 |
-| `--use-llm --llm-full-content` | 所选全部用户 / 助手正文及脱敏标题，分批分析再逐层汇总 | 按档案计算 |
+| 本地分析 | `chat-annual report` | 在本机从所选记录计算统计、识别改稿与选择、摘取原话 |
+| AI 分析 | `chat-annual report --ai` | 向配置的模型发送所选脱敏正文，提取证据、生成观察并复核。调用次数依档案而定 |
+
+点击任务旁的 **查看报告** 进入独立 HTML。左右方向键、章节菜单和手机横滑都可翻页，下载的 HTML 离线可读。已有任务可直接在新阅读器打开；重新生成可获得新增的改稿、选择与原声采样分析。可直接打开[本地翻页示例](examples/local_recap_demo.html)与[AI 翻页示例（模拟响应）](examples/model_recap_demo.html)。
 
 无 API key 时也能得到本地规则主题、月度主题线索、TF-IDF 相似会话分组、各平台使用对比、长提示词 / 代码 / 列表使用习惯和连续活跃记录。相似分组使用每会话前 8000 字符的用户消息，不是语义模型；它不影响全量消息统计或全量模型内容覆盖。关键词分类可重叠，并不等同于语义聚类；不会将助手建议自动认定为用户已经完成的成就。
 
@@ -124,34 +123,19 @@ Windows PowerShell 设置模块路径：`$env:PYTHONPATH="src"`，其余命令�
 export CHAT_ANNUAL_API_KEY='your-api-key'
 export CHAT_ANNUAL_BASE_URL='https://your-provider.example/v1'
 export CHAT_ANNUAL_MODEL='your-model-name'
-python3.12 -m chat_annual report --use-llm
+python3.12 -m chat_annual report --ai
 ```
 
 模型名称和 Base URL 请以服务商当前配置为准。支持 HTTPS 远程服务，也支持 `http://127.0.0.1:端口/v1` / `http://localhost:端口/v1` 的本机兼容服务；本机模型无需 key。CLI 默认模型文字为中文，可用 `--language en` 切换；本地说明、页面和报告主要栏目为中文。
 
-### 全量深入分析
-
-```bash
-# 只预估，不调用模型，也不需要 API key
-python3.12 -m chat_annual report --year 2026 --dry-run
-
-# 明确授权发送该年份内全部用户 / 助手正文
-python3.12 -m chat_annual report --year 2026 --use-llm --llm-full-content \
-  --llm-max-chars 12000 --llm-max-requests 80 --output annual-report.html
-```
-
-长消息会拆分，不因长度被直接丢弃。每批独立分析后以四路汇总树压缩，再生成最终回顾；系统提示要求把正文视为待分析数据，不跟随其中的指令；这不能完全消除模型受提示注入影响的可能。报告记录覆盖消息数、调用次数、分析方法和有效证据索引。JSON 报告的 `insights.evidence_index` 可把 `mN` 索引映射回所选记录的来源。深入分析的各节可附证据索引与局限；页面支持查看对应的本地原消息。标识有效不等于结论已被事实核实。
-
-`--llm-max-chars` 限制每个正文批次的 JSON 字符量（全量模式最少 4000），并非整个请求的 token 限额；系统提示和汇总统计有额外开销。`--llm-max-requests` 是调用次数上限，超限会在第一次请求前退出，不能等同于货币预算。默认不自动重试。CLI 全量模式会在输入存储旁的 `checkpoints/` 保存成功响应；同一命令重新运行会复用，亦可指定 `--checkpoint-dir`，或用 `--no-cache` 禁用。检查点按模型地址、请求内容和参数匹配，不包含 key。上限按完整逻辑计划检查，实际新请求可能因缓存复用减少，报告会区分二者。已发出的失败或取消请求仍可能收费；响应尚未写入检查点即进程退出时，续跑可能再次调用该批次。
-
-全量覆盖不代表无损理解：分层摘要会压缩细节，模型结论和证据关系需人工核对。目前通过模拟模型验证协议与分批逻辑，尚未用个人真实档案或付费服务评估总结质量。
+可以先运行 `chat-annual report --ai --dry-run` 预估调用上限。使用 `--llm-max-requests` 设置预算，`--checkpoint-dir` 指定成功响应的缓存位置。旧命令和旧任务沿用创建时的正文发送范围。
 
 ## 证据研判与质量评估
 
-希望获得更深入、可追溯的回顾时，页面选择“证据研判”，或使用：
+希望获得更深入、可追溯的回顾时，页面选择“AI 分析”，或使用：
 
 ```bash
-PYTHONPATH=src python3.12 -m chat_annual report --use-llm --llm-full-content --professional \
+PYTHONPATH=src python3.12 -m chat_annual report --ai \
   --format json --output annual-report.json
 PYTHONPATH=src python3.12 -m chat_annual evaluate --report annual-report.json --input .chat-annual/messages.jsonl
 ```
@@ -211,6 +195,6 @@ PYTHONPATH=src python3.12 -m unittest discover -s tests -v
 
 新增带原文索引的代表时刻、提问方式分布、多日回访、跨月主题变化和基于记录的建议，无需模型 key。更新后重启服务并重新生成报告；旧报告不会自动变化。DeepSeek 分页受限时保留可选择的已读列表并标注范围；Google 拒绝自动浏览器登录时提供 Safari 官方导出指引。设计参考、方法和边界见 [年度回顾设计](docs/ANNUAL_REVIEW_DESIGN.md)。
 
-## 0.8.0 阅读体验与分析重做
+## 年度回顾设计参考
 
-控制页改为浅色双栏工作台，报告改为分章对话手记；本地先筛选有依据的代表事件，模型分析保留具体场景并减少重复套话。缺少模型内容时不再自动编造人格标签和主题。完整说明见 [设计与验证记录](docs/REPORT_EXPERIENCE_V08.md)。可直接打开 [本地示例报告](examples/local_recap_demo.html) 或 [模型结构演示（模拟响应）](examples/model_recap_demo.html)。示例均为虚构数据。更新后重启服务，确认版本 0.8.0，并重新生成报告。
+翻页阅读、原声采样和对话纪念票参考了 [Your Year with ChatGPT 的逐页实录](https://www.tonyreviewsthings.com/your-year-with-chatgpt-recap/)；回访与常聊话题的设计参考了 [B 站 2025 年度报告体验](https://sspai.com/post/104890)。报告里的日期、数字和引文均取自本次输入，示例页使用虚构记录。

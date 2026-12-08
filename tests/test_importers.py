@@ -136,8 +136,8 @@ class ImporterTests(unittest.TestCase):
         html = render_html_report(analysis, normalize_llm_insights({}, analysis))
 
         self.assertIn("<!doctype html>", html)
-        self.assertIn("Your AI Persona", html)
-        self.assertIn("share-card", html)
+        self.assertIn('id="player"', html)
+        self.assertIn("完整分析与来源", html)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,36 @@ def select_stories(messages):
     def add(kind,title,body,metric,label,pairs,score,caveat=''):
         candidates.append({'kind':kind,'title':title,'body':body,'metric':str(metric),'metric_label':label,
             'evidence':[quote(p) for p in pairs[:3]],'score':score,'caveat':caveat or '只描述所选聊天记录，不推断现实中的完成情况。'})
+    # Look for a second brief that actually specifies an edit. A repeated
+    # “continue” on its own doesn't tell us what the user wanted to change.
+    edit_pattern = re.compile(r'删掉|保留|换成|改成|缩短|去掉|收得|\b(?:replace|shorten|remove|rewrite)\b', re.I)
+    edits = []
+    decisions = []
+    compare = re.compile(r'对比|比较|优缺点|二选一|\b(?:compare|versus|vs)\b', re.I)
+    choice = re.compile(r"(?:^|[。！？.!?]\s*)(?:这次|最后|那就|那|我|我决定|I(?:’|')ll |let(?:’|')s )?(?:我选(?:择)?|决定用|先用|先保留|就选|选用|go with|settle on)\s*([\w+-]{2,36})", re.I)
+    for thread in groups.values():
+        dated = sorted((p for p in thread if p[1].created_at), key=lambda p: p[1].created_at)
+        for previous, revision in zip(dated, dated[1:]):
+            matches = edit_pattern.findall(revision[1].content[:160])
+            if matches and previous[1].content != revision[1].content:
+                edits.append((len(set(matches)), previous, revision))
+            picked = choice.search(revision[1].content[:160])
+            if picked and compare.search(previous[1].content) and not re.search(r'[？?]|是否|要不要', revision[1].content[:picked.end()+16]):
+                option = picked.group(1)
+                if option.casefold() in previous[1].content.casefold():
+                    decisions.append((option, previous, revision))
+    if decisions:
+        option, first, second = decisions[0]
+        add('decision', f'你选了「{clean(option,36)}」',
+            f'翻回「{clean(first[1].title or "未命名会话",60)}」，前一问还在比较方案，下一条用户发言已经点了名。两句读在一起，刚好留下选择发生的那一刻。',
+            '', '选择现场', [first, second], 105, '记录能确认当时表达的选择，实际采用情况仍需回到后续记录核对。')
+    if edits:
+        _, previous, revision = max(edits, key=lambda row: row[0])
+        label = clean(revision[1].title or previous[1].title or '未命名会话', 60)
+        add('revision', '第二稿，你点名改了哪里？',
+            f'在「{label}」里，把连续两次发言放在一起读，后一条给出了具体的修改要求。',
+            '', '改稿现场', [previous, revision], 98,
+            '按这段会话中有时间的用户消息排序。同一会话可能有分支，两次发言之间也可能有助手回复。')
     if groups:
         key,items=max(groups.items(),key=lambda row:len(row[1]))
         if len(items)>=3:
@@ -121,7 +151,7 @@ def assemble_editorial(messages,analysis,insights,mode):
         for section in insights.get('professional_sections',[]):
             for finding in section['findings'][:1]:
                 evidence=[e for fid in finding['fact_ids'] for e in ledger.get(fid,{}).get('evidence',[])]
-                findings.append({'kind':'reviewed','title':section['title'],'body':finding['statement'],
+                findings.append({'kind':'reviewed','title':finding.get('headline') or section['title'],'body':finding['statement'],
                     'evidence':[{'ref':e['ref'],'text':e['quote'],'platform':e['platform'],'date':e['date'],'title':'原文证据'} for e in evidence[:3]],
                     'caveat':finding.get('caveat') or section['limitation'],'metric':'','metric_label':'模型分析 · 已复核'})
     elif mode=='full':
@@ -131,9 +161,10 @@ def assemble_editorial(messages,analysis,insights,mode):
                 findings.append({'kind':'model','title':item['name'],'body':item['summary'],
                     'evidence':[{'ref':r,'text':'','platform':'','date':None,'title':'来源索引'} for r in refs[:3]],
                     'caveat':item.get('limitations') or '模型推断，引用存在不等于结论已经过语义复核。','metric':'','metric_label':'模型解读 · 待核对'})
-    insights['editorial']={'version':1,'stories':stories,'findings':findings,
+    keepsake = conversation_keepsake(messages)
+    insights['editorial']={'version':2,'stories':stories,'findings':findings,'keepsake':keepsake,
         'note':'先筛选可计算的事件，再组织叙述；本地观察和模型解读分别标注。'}
-    refs=list(dict.fromkeys(insights.get('evidence_refs',[])+insights['annual_recap'].get('evidence_refs',[])+[e['ref'] for s in stories for e in s['evidence']]))
+    refs=list(dict.fromkeys(insights.get('evidence_refs',[])+insights['annual_recap'].get('evidence_refs',[])+[e['ref'] for s in stories for e in s['evidence']]+[e['ref'] for e in keepsake]))
     insights['evidence_refs']=refs
     if mode=='local':
         lead=stories[0] if stories else None
@@ -143,3 +174,30 @@ def assemble_editorial(messages,analysis,insights,mode):
         insights['surprising_patterns']=[s['body'] for s in stories[:3]]
         insights['share_card'].update(headline=insights['year_title'],subhead='基于所选记录的本地回顾')
     return insights
+
+
+def conversation_keepsake(messages):
+    """One user's line per thread, choosing the most represented threads first."""
+    threads = defaultdict(list)
+    for index, message in enumerate(messages, 1):
+        if message.role != 'user' or message.metadata.get('role_inferred'):
+            continue
+        if message.content.strip():
+            threads[(message.platform, message.conversation_id)].append((index, message))
+    lines = []
+    seen = set()
+    for thread in sorted(threads.values(), key=len, reverse=True):
+        for index, message in thread:
+            line = redact_sensitive_text(message.content.strip()).splitlines()[0]
+            # Preserve literal punctuation and a legible, standalone first sentence.
+            sentence = re.split(r'(?<=[。！？!?])\s*', line, maxsplit=1)[0]
+            if len(sentence) < 5 or sentence in seen:
+                continue
+            seen.add(sentence)
+            lines.append({'text':sentence[:96] + ('…' if len(sentence)>96 else ''),
+                          'title':redact_sensitive_text(message.title or '未命名会话')[:64],
+                          'ref':f'm{index}', 'date':message.created_at})
+            break
+        if len(lines) == 3:
+            break
+    return lines

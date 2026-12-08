@@ -36,22 +36,31 @@ def generate():
     (root/'local_recap_demo.html').write_text(render_html_report(analysis,insights),encoding='utf-8')
     def example_model(config,payload):
         system=payload['messages'][0]['content']
-        if 'Additionally return deep_dive' in system:
-            value={'year_title':'从“跑起来”，到“读得懂”','tagline':'模型版结构演示 · 虚构记录与模拟 API 响应，不是实际模型生成结果。',
-                'narrative_summary':'项目相关的问题从导入格式、乱码与去重，逐渐走到报告应该呈现怎样的内容。',
-                'deep_dive':[{'name':'从“能导入”，到“不想看到通用夸奖”','summary':'你先要求保留角色、修复乱码和去重，后来明确提出想看到具体的提问变化。关注点从数据进入工具，延伸到报告能否读出有意义的东西。',
-                    'why_it_matters':'下次测试可以同时检查记录是否完整，以及每条结论是否有原话依据。',
-                    'evidence_refs':['m3','m5','m7','m15'],'limitations':'这是对提问内容的解释，不代表项目已经实现或交付。'}],
-                'recommendations':['挑三段会话做固定验收样本：一段长会话、一段跨月回访、一段含错误修正的记录。比较报告能否分别指出具体变化。'],
-                'evidence_refs':['m3','m5','m7','m15']}
+        data = json.loads(payload['messages'][1]['content'])
+        if '/ extract.' in system:
+            facts = []
+            for item in data:
+                if item['role'] == 'user' and item['ref'] in ('m17','m19'):
+                    facts.append({'dimension':'decisions','status':'discussed',
+                                  'observation':item['content'],
+                                  'evidence':[{'ref':item['ref'],'quote':item['content']}]})
+            value = {'facts':facts}
+        elif '/ synthesize.' in system:
+            ids = [f['id'] for f in data['facts']]
+            value = {'findings':[{'headline':'雨天的咖啡馆，也在行程里',
+                                 'statement':'你先说不想一天跑十个景点，又要求在两条路线里留出下雨时坐咖啡馆的方案。你让这份计划回答了一个更具体的问题：天气变了，怎样还能慢慢走？',
+                                 'kind':'inference','caveat':'依据出发前的两次提问，实际行程未知。','fact_ids':ids}],
+                     'actions':[{'action':'把晴天与雨天的路线各写成一张卡。',
+                                 'success_metric':'每张卡都留出一段可以坐下休息的时间。','fact_ids':ids}]}
+        elif '/ audit.' in system:
+            value = {'decisions':[{'finding_id':f['id'],'verdict':'supported',
+                                   'reason':'两条用户原话分别提到了放慢节奏和雨天备选。'} for f in data['findings']]}
         else:
-            records=json.loads(payload['messages'][1]['content'])
-            refs=[r['ref'] for r in records if isinstance(r,dict) and 'ref' in r]
-            value={'summary':'虚构项目的导入、纠错与报告体验演进。','evidence_refs':refs,
-                'scenes':[{'subject':'项目问题的变化','observation':'提问从数据处理延伸到报告体验','before':'角色与乱码','after':'具体的提问变化','open_question':'如何验证报告的质量？','evidence_refs':[r for r in refs if r in {'m3','m5','m7','m15'}]}]}
+            raise AssertionError('Unexpected demo request')
         return {'choices':[{'message':{'content':json.dumps(value,ensure_ascii=False)}}]}
-    with patch('chat_annual.deep_analysis._chat_completion',side_effect=example_model):
-        model_analysis,model_insights=build_report(messages,mode='full',config=LlmConfig('demo-only','https://demo.invalid/v1','simulated-model'))
+    with patch('chat_annual.professional._chat_completion',side_effect=example_model):
+        model_analysis,model_insights=build_report(messages,mode='professional',config=LlmConfig('demo-only','https://demo.invalid/v1','simulated-model'))
+    model_insights['tagline']='虚构对话与模拟 API 响应 · AI 报告演示'
     model_insights['coverage']['note']='此页面使用虚构记录和模拟 API 响应，仅演示模型报告结构，没有访问模型服务。'
     model_insights['privacy_note']='这是虚构数据与模拟模型响应的演示，没有发出网络请求。'
     (root/'model_recap_demo.html').write_text(render_html_report(model_analysis,model_insights),encoding='utf-8')
