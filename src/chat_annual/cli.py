@@ -19,6 +19,7 @@ from .checkpoints import CompletionCache
 from .sync import sync_history, SyncOptions
 from .platforms import PLATFORMS, platform_catalog
 from .professional import professional_plan
+from .ai_recap import ai_plan
 from .connectors.mapped_json import import_mapped_json
 from .evaluation import evaluate_report
 
@@ -71,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="html",
         help="Report format. Defaults to html.",
     )
-    report_parser.add_argument("--ai", action="store_true", help="AI recap: send selected redacted conversations to your model for evidence-based analysis. Default: offline local recap.")
+    report_parser.add_argument("--ai", action="store_true", help="AI recap: send bounded redacted user excerpts once to your model for evidence-based analysis. Default: offline local recap.")
     report_parser.add_argument(
         "--use-llm",
         action="store_true",
@@ -179,7 +180,7 @@ def run_report(args: argparse.Namespace) -> int:
     if args.ai:
         if args.use_llm or args.llm_include_content or args.llm_full_content or args.professional:
             raise ValueError('--ai 已包含模型分析及正文授权，请单独使用')
-        args.use_llm = args.llm_full_content = args.professional = True
+
     if args.llm_full_content and args.llm_include_content:
         raise ValueError('Choose either sampled content or full content')
     if (args.llm_full_content or args.llm_include_content) and not args.use_llm:
@@ -188,11 +189,14 @@ def run_report(args: argparse.Namespace) -> int:
         raise ValueError('证据研判需要 --use-llm --llm-full-content --professional')
     if args.dry_run:
         selected = select_messages(messages, args.year)
-        print(json.dumps((professional_plan if args.professional else full_analysis_plan)(selected, args.llm_max_chars), ensure_ascii=False, indent=2))
+        plan = (ai_plan(selected, args.llm_max_chars, args.llm_max_output_tokens, args.language) if args.ai else
+                (professional_plan if args.professional else full_analysis_plan)(selected, args.llm_max_chars))
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
         return 0
     mode = ('full' if args.llm_full_content else 'sample' if args.llm_include_content else 'aggregate') if args.use_llm else 'local'
+    if args.ai: mode = 'ai'
     if args.professional: mode = 'professional'
-    review_model=args.review_model or os.getenv('CHAT_ANNUAL_REVIEW_MODEL')
+    review_model=args.review_model or (os.getenv('CHAT_ANNUAL_REVIEW_MODEL') if mode == 'professional' else None)
     reviewer=LlmConfig(api_key=args.review_api_key or os.getenv('CHAT_ANNUAL_REVIEW_API_KEY'),
         base_url=args.review_base_url or os.getenv('CHAT_ANNUAL_REVIEW_BASE_URL'), model=review_model,
         api_format=args.review_api_format or os.getenv('CHAT_ANNUAL_REVIEW_API_FORMAT','openai'),
@@ -204,7 +208,7 @@ def run_report(args: argparse.Namespace) -> int:
                                   model=args.llm_model, timeout=args.llm_timeout, api_format=args.llm_api_format, max_output_tokens=args.llm_max_output_tokens),
         max_messages=args.llm_max_messages, max_chars=args.llm_max_chars,
         max_requests=args.llm_max_requests, language=args.language, review_config=reviewer,
-        cache=CompletionCache(args.checkpoint_dir or Path(args.input).parent / 'checkpoints') if mode in {'full', 'professional'} and not args.no_cache else None,
+        cache=CompletionCache(args.checkpoint_dir or Path(args.input).parent / 'checkpoints') if mode in {'ai', 'full', 'professional'} and not args.no_cache else None,
         progress=lambda current, total: print(f"LLM request {current}/{total}", file=sys.stderr))
     output = Path(args.output or _default_output(args.format))
     output.parent.mkdir(parents=True, exist_ok=True)

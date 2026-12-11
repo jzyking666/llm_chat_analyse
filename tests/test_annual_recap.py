@@ -37,6 +37,9 @@ class AnnualRecapTests(unittest.TestCase):
                          [Message(conversation_id='a',role='user',content='capital city')]):
             analysis,insights=build_report(messages)
             self.assertEqual(insights['annual_recap']['timeline'],[])
+            report = render_html_report(analysis, insights)
+            self.assertIn('发言构成', report)
+            self.assertIn('按收录的消息角色绘制', report)
             self.assertEqual(insights['annual_recap']['shifts'],[])
             self.assertNotIn('大师',json.dumps(insights,ensure_ascii=False))
             self.assertEqual(analysis['topic_categories'],[] if messages[0].role=='assistant' else [('其他 / 未识别',1)])

@@ -33,6 +33,18 @@ class StoryEngineTests(unittest.TestCase):
         self.assertNotIn('me@example.com',str(lines))
         self.assertTrue(all(line['ref'] in insights['evidence_index'] for line in lines))
 
+    def test_summary_depends_on_recurrence_across_distinct_threads(self):
+        from chat_annual.story_engine import recurring_intents
+        messages=[user('对比两个方案。'),user('请推荐一个版本。'),user('比较各自的优缺点。')]
+        self.assertEqual(recurring_intents(messages),[])
+        messages.append(user('在另一个项目里也想对比两个方案。',cid='b'))
+        signature=recurring_intents(messages)[0]
+        self.assertEqual(signature['metric'],'2 / 2')
+        self.assertEqual([e['ref'] for e in signature['evidence']],['m1','m4'])
+        self.assertIn('4 次命中里有 3 次',signature['body'])
+        messages[-1].metadata['role_inferred']=True
+        self.assertEqual(recurring_intents(messages),[])
+
     def test_empty_model_output_does_not_generate_a_fake_personality_or_topic(self):
         from chat_annual.llm import normalize_llm_insights
         result=normalize_llm_insights({}, {'total_messages':5,'total_conversations':2,'top_terms':[('宇宙',10)]})

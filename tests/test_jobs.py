@@ -11,7 +11,8 @@ from chat_annual.checkpoints import CompletionCache, AnalysisCancelled, atomic_j
 from chat_annual.deep_analysis import generate_full_insights, full_analysis_plan
 from chat_annual.jobs import JobManager
 from chat_annual.llm import LlmConfig
-from chat_annual.models import Message
+from chat_annual.models import Message, Conversation
+from chat_annual.site_reader import ConversationReadError, NOTE
 
 
 def completion(raw):
@@ -116,6 +117,62 @@ class JobTests(unittest.TestCase):
             self.assertNotIn('MY_COOKIE_SECRET',json.dumps(finished))
             self.assertFalse((Path(temp)/'messages.jsonl').exists())
             self.assertNotIn('MY_COOKIE_SECRET',''.join(p.read_text() for p in Path(temp).rglob('*.json')))
+
+    def test_web_selection_checkpoints_survive_login_loss_and_disclose_unread_threads(self):
+        calls=[]
+        class Reader:
+            def read(self, sessions, check, progress):
+                cid=sessions[0]['id']
+                calls.append(cid)
+                if cid=='b' and calls.count('b')==1:
+                    raise RuntimeError('请完成官网验证')
+                if cid=='c':
+                    raise ConversationReadError('无法确认所选正文')
+                conversation=Conversation(id=cid,platform='qwen',title=cid)
+                conversation.add_message('user','帮我核对这个例子。')
+                return [conversation], {'warnings':[NOTE,'仅有用户提问']}
+        with tempfile.TemporaryDirectory() as temp:
+            manager=JobManager(Path(temp)/'jobs',Path(temp)/'store')
+            reader=Reader()
+            source={'provider':'qwen','credential':'','visible_only':True,'transport':reader,
+                    'sessions':[{'id':x,'title':x} for x in 'abc']}
+            job=manager.create_account_analysis(source,{'mode':'local'},LlmConfig())
+            failed=self.finish(manager,job)
+            self.assertEqual(failed['state'],'failed')
+            self.assertEqual([s['id'] for s in manager.pending_sessions(job['id'],source)],['b','c'])
+            self.assertFalse((manager.path(job['id'])/'input.jsonl').exists())
+            manager.resume(job['id'],transport=reader)
+            finished=self.finish(manager,job)
+            self.assertEqual(finished['state'],'completed',finished['message'])
+            self.assertEqual(calls,['a','b','b','c'])
+            result=manager.result(job['id'])
+            read=result['report']['insights']['coverage']['account_read']
+            self.assertEqual((read['read'],read['selected']),(2,3))
+            self.assertEqual([r['id'] for r in read['unread']],['c'])
+            self.assertEqual([r['id'] for r in read['warnings']],['a','b'])
+            self.assertEqual(result['report']['analysis']['total_messages'],2)
+            self.assertIn('无法确认所选正文',result['markdown'])
+            self.assertIn('无法确认所选正文',result['html'])
+            self.assertEqual(list((manager.path(job['id'])/'threads').glob('*.json')),[])
+            copy=self.finish(manager,manager.rebuild_local(job['id']))
+            self.assertEqual(copy['state'],'completed',copy['message'])
+            self.assertEqual(manager.result(copy['id'])['report']['insights']['coverage']['account_read'],read)
+            self.assertEqual(calls,['a','b','b','c'])
+
+    def test_wholly_unread_selection_does_not_call_model_or_create_report(self):
+        class Reader:
+            def read(self,*args):
+                raise ConversationReadError('无法确认用户角色')
+        with tempfile.TemporaryDirectory() as temp, patch('chat_annual.jobs.build_report') as build:
+            manager=JobManager(Path(temp)/'jobs',Path(temp)/'store')
+            job=manager.create_account_analysis({'provider':'kimi','visible_only':True,
+                'transport':Reader(),'credential':'','sessions':[{'id':'x','title':'x'}]},
+                {'mode':'ai'},self.config())
+            finished=self.finish(manager,job)
+            self.assertEqual(finished['state'],'failed')
+            self.assertIn('均未读到正文',finished['message'])
+            self.assertFalse((manager.path(job['id'])/'input.jsonl').exists())
+            build.assert_not_called()
 
 
 if __name__=='__main__':

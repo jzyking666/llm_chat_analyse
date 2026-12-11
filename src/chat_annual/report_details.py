@@ -4,7 +4,12 @@ import html
 
 def detail_sections(analysis, insights):
     editorial=insights.get('editorial',{})
-    for title,key in (('值得记住的片段','stories'),('模型解读的线索','findings')):
+    portrait = editorial.get('portrait')
+    if portrait:
+        refs = '、'.join(e['ref'] for e in portrait['evidence'])
+        yield '这批对话的主线', [portrait['title'], portrait['body'],
+            f"{portrait['metric']} {portrait['metric_label']}。可核对 {refs}。", portrait['caveat']]
+    for title,key in (('跨会话的提问方式','signatures'),('值得记住的片段','stories'),('模型解读的线索','findings')):
         items=editorial.get(key,[])
         if items:
             yield title,[item['title']+'：'+item['body']+' 依据：'+
@@ -21,6 +26,13 @@ def detail_sections(analysis, insights):
             for row in recap['revisited']] or ['当前记录没有足够的跨日回访证据。']
         yield '主题如何变化', recap['shifts'] or ['当前有时间的记录不足以支持主题变化，或相邻记录月份的主要主题相同。']
     coverage = insights.get('coverage', {})
+    account_read = coverage.get('account_read')
+    if account_read:
+        yield '所选会话读取明细', [
+            f"本次勾选 {account_read['selected']} 段，报告包含 {account_read['read']} 段。",
+            *(f"未读 · {row['title']} — {row['reason']}" for row in account_read['unread']),
+            *(f"部分正文 · {row['title']} — {row['reason']}" for row in account_read.get('warnings', [])),
+        ]
     yield '分析范围与方法', [
         f"模式：{coverage.get('mode', 'local')}；内容覆盖消息：{coverage.get('messages', 0)}；模型请求：{coverage.get('requests', 0)}。",
         coverage.get('note', '本地规则统计覆盖所选记录；抽样或仅统计模式无法推断完整内容。'),
@@ -29,6 +41,13 @@ def detail_sections(analysis, insights):
         '统计仅覆盖已导入记录，不能据此证明账号历史完整。来源范围：' + str(analysis.get('source_coverage', {})),
         f"缺少时间的消息：{analysis.get('undated_messages', 0)}；最长连续活跃：{analysis.get('longest_active_streak', 0)} 天。",
     ]
+    if coverage.get('mode') == 'ai':
+        usage = coverage.get('usage', {})
+        metering = ('本次从本机缓存读取，未调用模型。' if coverage['cache_hits'] else
+                    '服务商用量（token）：输入 {}，输出 {}。'.format(usage.get('prompt_tokens','未返回'),usage.get('completion_tokens','未返回'))
+                    if coverage['requests'] else '没有可用节选，未调用模型。')
+        yield '本次模型用量', [f"选中 {coverage['selected_messages']} 条消息，模型材料含 {coverage['sampled_threads']} 段会话的 {coverage['messages']} 条用户节选。",
+            f"模型材料及说明共 {coverage['input_chars']} 字符，设置输出上限 {coverage['output_limit']} token。", metering]
     if coverage.get('mode') == 'full':
         yield '调用与复用', [f"预计逻辑步骤：{coverage.get('planned_requests', coverage.get('requests', 0))}；本次实际请求：{coverage.get('requests', 0)}；检查点复用：{coverage.get('cache_hits', 0)}。"]
     patterns = analysis.get('prompt_patterns', {})

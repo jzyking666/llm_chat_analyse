@@ -19,7 +19,7 @@ LIST_PATHS = {'doubao':'/im/chain/recent_conv', 'deepseek':'/api/v0/chat_session
 def login_rejection(provider,url):
     parsed=urlsplit(url)
     if provider=='chatgpt' and parsed.hostname=='accounts.google.com' and parsed.path.startswith('/v3/signin/rejected'):
-        return 'Google 拒绝了自动控制浏览器登录。请在 Safari 或日常浏览器登录 ChatGPT，使用设置 → 数据控制 → 导出数据，再在本项目的文件导入入口导入 ZIP；也可使用现有登录 token。更换模型 API key 无法解决网页登录问题。'
+        return 'Google 拒绝了自动控制浏览器登录。Mac 可在工作台切换到 Safari 官网窗口重新连接；也可在日常浏览器登录 ChatGPT，使用设置 → 数据控制 → 导出数据，再在本项目的文件导入入口导入 ZIP；也可使用现有登录 token。更换模型 API key 无法解决网页登录问题。'
     return None
 
 
@@ -187,25 +187,32 @@ class BrowserHistorySession:
                             if result:
                                 try:template=response.request.post_data_json
                                 except Exception:template=None
-                                found.append((headers,result[1],template,payload))
+                                found.append((headers,result[1],template,payload,response.request.frame.page))
                         except Exception:return
-                    page.on('response',response_received)
+                    context.on('response',response_received)
                     if self.progress:self.progress('请在打开的官方网页完成登录；访客页面不会被视为登录成功。连接期间请保持窗口打开。')
                     try:page.goto(LOGIN_URLS[self.provider],wait_until='domcontentloaded',timeout=60000)
                     except Exception:
-                        if page.is_closed():raise RuntimeError('登录窗口已关闭，请重新连接。') from None
+                        if not context.pages:raise RuntimeError('登录窗口已关闭，请重新连接。') from None
                         # A slow navigation must not immediately destroy a usable login window.
                         if self.progress:self.progress('登录页加载较慢，请在 Chromium 中检查网页并完成登录，项目会继续等待。')
                     deadline=time.monotonic()+self.login_timeout
+                    last_rejection=None
                     while not found:
                         if self.stopped.is_set():return
-                        if page.is_closed():raise RuntimeError('登录窗口已关闭，请重新连接。')
+                        if not context.pages:raise RuntimeError('登录窗口已关闭，请重新连接。')
+                        if page.is_closed():page=context.pages[-1]
                         rejected=next((login_rejection(self.provider,p.url) for p in context.pages if login_rejection(self.provider,p.url)),None)
-                        if rejected:raise RuntimeError(rejected)
+                        if rejected:
+                            if self.progress and rejected!=last_rejection:self.progress(rejected)
+                            deadline=time.monotonic()+self.login_timeout
+                        last_rejection=rejected
                         if time.monotonic()>deadline:raise RuntimeError('等待网页登录超时，请重新连接。')
-                        page.wait_for_timeout(100)
-                    headers,base_query,template,initial_payload=found[0]
-                    page.remove_listener('response',response_received)
+                        try:page.wait_for_timeout(100)
+                        except Exception:
+                            if not page.is_closed():raise
+                    headers,base_query,template,initial_payload,page=found[0]
+                    context.remove_listener('response',response_received)
                     # The website already fetched a valid first page. Reuse it
                     # once instead of making an unnecessary synthetic request.
                     initial_cursor=(template or {}).get('uplink_body',{}).get('pull_recent_conv_chain_uplink_body',{}).get('conv_version',0) if isinstance(template,dict) else None

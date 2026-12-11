@@ -35,31 +35,21 @@ def generate():
     root=Path(__file__).parent
     (root/'local_recap_demo.html').write_text(render_html_report(analysis,insights),encoding='utf-8')
     def example_model(config,payload):
-        system=payload['messages'][0]['content']
-        data = json.loads(payload['messages'][1]['content'])
-        if '/ extract.' in system:
-            facts = []
-            for item in data:
-                if item['role'] == 'user' and item['ref'] in ('m17','m19'):
-                    facts.append({'dimension':'decisions','status':'discussed',
-                                  'observation':item['content'],
-                                  'evidence':[{'ref':item['ref'],'quote':item['content']}]})
-            value = {'facts':facts}
-        elif '/ synthesize.' in system:
-            ids = [f['id'] for f in data['facts']]
-            value = {'findings':[{'headline':'雨天的咖啡馆，也在行程里',
-                                 'statement':'你先说不想一天跑十个景点，又要求在两条路线里留出下雨时坐咖啡馆的方案。你让这份计划回答了一个更具体的问题：天气变了，怎样还能慢慢走？',
-                                 'kind':'inference','caveat':'依据出发前的两次提问，实际行程未知。','fact_ids':ids}],
-                     'actions':[{'action':'把晴天与雨天的路线各写成一张卡。',
-                                 'success_metric':'每张卡都留出一段可以坐下休息的时间。','fact_ids':ids}]}
-        elif '/ audit.' in system:
-            value = {'decisions':[{'finding_id':f['id'],'verdict':'supported',
-                                   'reason':'两条用户原话分别提到了放慢节奏和雨天备选。'} for f in data['findings']]}
-        else:
-            raise AssertionError('Unexpected demo request')
+        value = {'findings':[
+            {'lens':'pattern','headline':'你常把“好一点”改写成一个能检查的条件',
+             'body':'调试导入时，你要一套能重复跑的测试。改文章时，你把“写得好”拆成了一个编辑动作：删掉形容词，留下动作。两件事的共同点，是你给自己留下了一种判断下一版有没有改好的办法。',
+             'boundary':'这些要求都出现在修改环节。仅凭它们，还看不出你在第一次探索问题时也想先定验收条件。',
+             'experiment':'下次改一段文字，先写一句你打算怎样验收。改完重读，看看这一句能不能帮你在两个版本间作出选择。',
+             'evidence':[{'ref':'m5','quote':'给我可重复的测试方法'},{'ref':'m25','quote':'删掉空泛的形容词，保留具体动作'}]},
+            {'lens':'episode','headline':'雨天的咖啡馆，也在行程里',
+             'body':'你先给行程设了一条上限：一天别跑十个景点。第二天你又给雨天留了一家可以坐下来的咖啡馆。在这份计划里，走累了或天气变了还能怎么过，比再加一个目的地更重要。',
+             'boundary':'记录止于出发前，不能据此判断你最后走了哪条路线。',
+             'experiment':'旅行后挑一天，把原计划和真正停留最久的地方放在一起，看看留白用在了哪里。',
+             'evidence':[{'ref':'m17','quote':'不想一天跑十个景点'},{'ref':'m19','quote':'留出下雨时在咖啡馆休息的方案'}]}]}
         return {'choices':[{'message':{'content':json.dumps(value,ensure_ascii=False)}}]}
-    with patch('chat_annual.professional._chat_completion',side_effect=example_model):
-        model_analysis,model_insights=build_report(messages,mode='professional',config=LlmConfig('demo-only','https://demo.invalid/v1','simulated-model'))
+    with patch('chat_annual.ai_recap._chat_completion',side_effect=example_model):
+        model_analysis,model_insights=build_report(messages,mode='ai',config=LlmConfig('demo-only','https://demo.invalid/v1','simulated-model'))
+    assert len(model_insights['editorial']['findings']) == 2
     model_insights['tagline']='虚构对话与模拟 API 响应 · AI 报告演示'
     model_insights['coverage']['note']='此页面使用虚构记录和模拟 API 响应，仅演示模型报告结构，没有访问模型服务。'
     model_insights['privacy_note']='这是虚构数据与模拟模型响应的演示，没有发出网络请求。'

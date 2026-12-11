@@ -29,6 +29,10 @@ def build_report(messages, *, year=None, mode='local', config=None,
         insights['recommendations']=recap['actions']
         insights['surprising_patterns']=recap['shifts'] or [
             f"{len(recap['revisited'])} 段代表会话在不同日期被再次回访。",recap['limits']]
+    elif mode == 'ai':
+        from .ai_recap import generate
+        insights = generate(analysis, selected, config or LlmConfig.from_env(), max_chars=max_chars,
+                            max_requests=max_requests, language=language, progress=progress, cache=cache, check_cancel=check_cancel)
     elif mode == 'professional':
         insights = generate_professional_insights(analysis, selected, config or LlmConfig.from_env(),
             max_chars=max_chars, max_requests=max_requests, language=language, progress=progress, cache=cache, check_cancel=check_cancel, review_config=review_config)

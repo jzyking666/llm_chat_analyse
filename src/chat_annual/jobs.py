@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import secrets
 import threading
@@ -11,6 +12,7 @@ from pathlib import Path
 from .checkpoints import AnalysisCancelled, CompletionCache, atomic_json
 from .html_report import render_html_report
 from .llm import LlmConfig
+from .models import Message
 from .pipeline import build_report
 from .report import render_markdown_report
 from .store import read_messages_jsonl, save_messages
@@ -106,7 +108,7 @@ class JobManager:
         sessions=selection['sessions']
         if not sessions: raise ValueError('请至少选择一段会话')
         safe['account_source']={'provider':selection['provider'], 'sessions':sessions,
-                                'listing_complete':selection.get('listing_complete',False)}
+                                'listing_complete':selection.get('listing_complete',False),'visible_only':selection.get('visible_only',False)}
         with self.lock:
             self._ensure_idle()
             job=self._create('analysis',safe)
@@ -121,6 +123,26 @@ class JobManager:
             job = self._create('analysis', safe)
             save_messages(messages, self.path(job['id'])/'input.jsonl')
             self._launch(job['id'], config=config, review_config=review_config)
+            return self.get(job['id'])
+
+    def rebuild_local(self, job_id):
+        """Run the current local analysis against the exact input of a saved report."""
+        with self.lock:
+            self._ensure_idle()
+            original = self.get(job_id)
+            snapshot = self.path(job_id) / 'input.jsonl'
+            if original['state'] != 'completed' or original['kind'] != 'analysis' or not snapshot.is_file():
+                raise ValueError('这份报告没有可重用的本地正文快照。')
+            params = original['parameters']
+            local = self._analysis_parameters({'mode':'local', 'year':params.get('year')}, LlmConfig())
+            if 'account_source' in params:
+                local['account_source'] = params['account_source']
+            messages = read_messages_jsonl(snapshot)
+            job = self._create('analysis', local)
+            save_messages(messages, self.path(job['id'])/'input.jsonl')
+            if 'account_read' in original:
+                self.update(job['id'], account_read=original['account_read'])
+            self._launch(job['id'])
             return self.get(job['id'])
 
     def create_sync(self, provider, credential, *, options=None, query=None, conversation_ids=None):
@@ -155,7 +177,8 @@ class JobManager:
             if job['kind'] == 'analysis' and params.get('reviewer') != config_metadata(review_config):
                 raise ValueError('续跑需要原复核模型配置与新填写的复核 key；修改复核模型请创建新任务。')
             if review_config: review_config.require_ready()
-            if job['kind'] == 'analysis' and params.get('account_source') and not (self.path(job_id)/'input.jsonl').exists() and not credential and transport is None:
+            source = params.get('account_source')
+            if source and not (self.path(job_id)/'input.jsonl').exists() and not credential and transport is None and self.pending_sessions(job_id, source):
                 raise ValueError('读取会话尚未完成，请重新连接原账号后继续')
             if job['kind'] == 'sync' and not credential:
                 raise ValueError('请重新填写网页登录凭据')
@@ -169,6 +192,63 @@ class JobManager:
                 raise ValueError('任务未运行')
             self.active[job_id].set()
             return self.update(job_id, state='cancelling', message='已请求取消；等待当前请求结束，不再发起下一次请求。')
+
+    def _thread_file(self, job_id, session_id):
+        name = hashlib.sha256(session_id.encode('utf-8')).hexdigest()
+        return self.path(job_id) / 'threads' / (name + '.json')
+
+    def pending_sessions(self, job_id, source):
+        if not source.get('visible_only'):
+            return source['sessions']
+        return [s for s in source['sessions'] if not self._thread_file(job_id, s['id']).exists()]
+
+    def _read_website_selection(self, job_id, source, transport, check):
+        from .site_reader import ConversationReadError, NOTE
+
+        selected = source['sessions']
+        pending = self.pending_sessions(job_id, source)
+        if pending and not callable(getattr(transport, 'read', None)):
+            raise ValueError('请重新连接原平台账号，再继续读取剩余会话。')
+        order = getattr(transport, 'reading_order', None)
+        if callable(order):
+            pending = order(pending)
+        total = len(selected)
+        completed = total - len(pending)
+        unread = []
+        for session in pending:
+            check()
+            try:
+                conversations, summary = transport.read([session], check, lambda *_: None)
+                rows = [m for conversation in conversations for m in conversation.messages]
+                if any(m.conversation_id != session['id'] or m.platform != source['provider'] for m in rows):
+                    raise ValueError('读取结果与勾选的会话不符，已停止分析')
+                if not rows:
+                    raise ConversationReadError('这段会话没有可识别的文本消息。')
+                notes = [note for note in summary.get('warnings', []) if note and note != NOTE]
+                atomic_json(self._thread_file(job_id, session['id']),
+                            {'messages': [m.to_dict() for m in rows], 'warnings': notes})
+            except ConversationReadError as exc:
+                unread.append({'id': session['id'], 'title': session.get('title', ''), 'reason': str(exc)})
+            completed += 1
+            self.update(job_id, completed=completed, total=total,
+                        message=f'已检查 {completed}/{total} 段会话，已读取 {completed - len(unread)} 段。')
+        check()
+        messages = []
+        warnings = []
+        # Restore the original selection order irrespective of navigation or retries.
+        for session in selected:
+            file = self._thread_file(job_id, session['id'])
+            if file.exists():
+                data = json.loads(file.read_text(encoding='utf-8'))
+                messages.extend(Message.from_dict(m) for m in data['messages'])
+                warnings.extend({'id': session['id'], 'title': session.get('title', ''), 'reason': note}
+                                for note in data['warnings'])
+        coverage = {'selected': total, 'read': total - len(unread), 'unread': unread, 'warnings': warnings}
+        self.update(job_id, account_read=coverage)
+        if not messages:
+            reason = unread[0]['reason'] if unread else '会话没有可识别的正文。'
+            raise ValueError(f'勾选的 {total} 段会话均未读到正文。{reason}')
+        return messages
 
     def _launch(self, job_id, *, config=None, credential=None, query=None, review_config=None, transport=None):
         cancel = threading.Event()
@@ -189,24 +269,36 @@ class JobManager:
                     source=params.get('account_source')
                     if source and not snapshot.exists():
                         self.update(job_id,message='正在读取所选会话…',phase='reading')
-                        conversations,summary=sync_history(source['provider'],credential,query=query,
-                            session_items=source['sessions'],check_cancel=check,progress=progress,transport=transport)
+                        if source.get('visible_only'):
+                            messages=self._read_website_selection(job_id, source, transport, check)
+                        else:
+                            conversations,summary=sync_history(source['provider'],credential,query=query,
+                                session_items=source['sessions'],check_cancel=check,progress=progress,transport=transport)
+                            messages=[m for c in conversations for m in c.messages]
                         check()
                         expected={(source['provider'],s['id']) for s in source['sessions']}
-                        messages=[m for c in conversations for m in c.messages]
                         if any((m.platform,m.conversation_id) not in expected for m in messages):
                             raise ValueError('历史接口返回了未选择的会话，已停止分析')
                         if not messages: raise ValueError('所选会话没有可分析的文本消息')
                         save_messages(messages,snapshot)
+                        if source.get('visible_only'):
+                            for session in source['sessions']:
+                                self._thread_file(job_id, session['id']).unlink(missing_ok=True)
                         self.update(job_id,phase='analyzing',completed=0,total=0,message='所选会话已读取，正在生成回顾…')
                     messages = read_messages_jsonl(self.path(job_id)/'input.jsonl')
                     kwargs = {k: params[k] for k in ('year','mode','max_chars','max_requests','max_messages','language') if k in params}
                     analysis, insights = build_report(messages, config=config, **kwargs, progress=progress,
-                        cache=CompletionCache(self.path(job_id)/'checkpoints'), check_cancel=check, review_config=review_config)
+                        cache=CompletionCache(self.directory/'ai-cache' if params.get('mode') == 'ai' else self.path(job_id)/'checkpoints'), check_cancel=check, review_config=review_config)
                     if source:
                         insights.setdefault('coverage',{}).update(
                             listing_complete=source.get('listing_complete',False),
                             note='仅分析用户勾选的会话；账号会话列表'+('已完成接口分页，仍不保证账号全部历史。' if source.get('listing_complete') else '未确认完整，可能遗漏较早会话。'))
+                        if source.get('visible_only'):
+                            from .site_reader import NOTE
+                            insights['coverage']['note']=NOTE
+                            coverage = self.get(job_id).get('account_read')
+                            if coverage:
+                                insights['coverage']['account_read'] = coverage
                     check()
                     result = report_result(analysis, insights)
                 else:
@@ -220,7 +312,13 @@ class JobManager:
                     result = {'sync': summary}
                 atomic_json(self.path(job_id)/'result.json', result)
                 finished=self.get(job_id)
-                self.update(job_id, state='completed', message='已完成', total=finished['completed'])
+                message = '已完成'
+                coverage = finished.get('account_read')
+                if coverage:
+                    message = f"报告已生成，读到 {coverage['read']}/{coverage['selected']} 段会话。"
+                    if coverage['unread'] or coverage['warnings']:
+                        message += '请查看读取明细。'
+                self.update(job_id, state='completed', message=message, total=finished['completed'])
             except AnalysisCancelled as exc:
                 self.update(job_id, state='cancelled', message=str(exc))
             except Exception as exc:

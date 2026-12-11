@@ -54,7 +54,7 @@ def render_markdown_report(analysis: dict[str, Any], llm_summary: str | None = N
             f"- 用户消息： {analysis['user_messages']}",
             f"- 助手消息： {analysis['assistant_messages']}",
             f"- 活跃天数： {analysis['active_days']}",
-            f"- 粗估 token： {analysis['estimated_tokens']}",
+            f"- 聊天档案粗估 token（与本次模型调用分别统计）： {analysis['estimated_tokens']}",
             f"- 含问号的用户消息： {analysis['user_questions']}",
             f"- 代码块： {analysis['code_blocks']}",
             "",

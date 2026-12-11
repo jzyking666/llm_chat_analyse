@@ -1,18 +1,29 @@
 # Chat Annual · AI 对话回顾
 
-把一个或多个 AI 平台的聊天档案整理成自己的使用回顾：用量、活跃时间、主题变化、提问习惯，以及可选的大模型深入分析。Python 3.10+，运行时无第三方依赖。
+把一个或多个 AI 平台的聊天档案整理成自己的使用回顾：用量、活跃时间、跨会话的主题和提问习惯，以及可选的大模型深入分析。Python 3.10+，运行时无第三方依赖。
 
-当前版本 **0.9.0**：支持文件导入、实验性的 ChatGPT / DeepSeek / 豆包网页登录态只读同步、合并去重、本地 / 模型分析、后台任务和检查点续跑，以及 HTML / Markdown / JSON 报告。网页登录凭据负责读取历史，模型 API key 负责分析，二者分别填写。同步协议来自公开客户端实现，目前通过构造响应验证，尚未经真实账号验收。
+当前版本 **0.13.0**。控制台提供本地分析和 AI 分析，后台任务可以生成独立、离线可翻页的 HTML，也可以下载 Markdown 和 JSON。
 
-## 连接账号 → 选择会话 → 开始分析
+## 连接账号、选择会话并开始分析
 
-页面主流程已改为三步：
+工作台提供 ChatGPT、DeepSeek、豆包、Kimi、千问、智谱清言、文心、Claude、Gemini 和 Grok 的连接入口。Kimi 和千问直接点击「连接账号」，在打开的 Chromium 中登录，展开官网侧栏后勾选想读的会话。需要更多记录时先在侧栏向下滚动，再点「重新读取列表」。macOS 上的 Gemini 和 ChatGPT 默认在日常 Safari 的专用窗口登录。
 
-1. 选择豆包、DeepSeek 或 ChatGPT，提供已有登录凭据并连接；或让项目打开官方登录窗口。
-2. 项目读取会话列表，用户搜索标题、勾选需要分析的会话，无需查找或填写会话 ID。
-3. 点击“开始分析所选记录”。项目自动读取所选正文、保存本次快照并生成报告；之前本地导入的其他记录不会混入。
+### 在 Mac 上用 Google 登录 ChatGPT 或 Gemini
 
-网页登录支持扫码 / 验证码等由用户在官方页面完成，项目监听该平台成功的历史列表请求并识别登录态，不接收或自动提交账号密码。使用官方登录窗口需要一次性安装可选组件（建议在虚拟环境中）：
+1. 重启原来的本地服务，刷新工作台，确认显示 **服务版本 0.13.0**。选择 ChatGPT 或 Gemini，点「连接账号」。
+2. 新 Safari 窗口使用日常浏览器的登录环境。若官网提示登录，像平常一样完成 Google 验证。看到官网历史侧栏后，回到工作台点「读取会话列表」。
+3. 首次读取如提示权限，在 **Safari → 设置 → 高级** 打开网页开发者功能，再到 **开发者** 设置允许来自 Apple 事件的 JavaScript。macOS 如询问是否允许启动服务的应用控制 Safari，根据系统提示授权，再点「重新读取列表」。[Apple 开发者设置说明](https://developer.apple.com/documentation/safari-developer-tools/developer-settings)
+4. 勾选会话，选本地或 AI 分析并生成报告。读取期间，请在专用窗口保留聊天标签页。Safari 官网窗口方式无需安装 Playwright。断开后该窗口仍由你管理。
+
+DeepSeek、豆包和 ChatGPT 延用各自的历史连接器。Kimi、千问、Claude 与 Grok 的 Chromium 连接可使用官网窗口自行加载的历史响应，也可读取页面里的明确问答。其他网页连接依赖已加载的历史条目和消息角色。列表可能不含更早分页，附件及缺少角色的正文可能无法读取。ChatGPT 和 Gemini 在 macOS 上额外保留 Safari 供 Google 登录使用。
+
+智谱显示「滑动验证页面」时，工作台会暂停等候。在官网按提示刷新、手动完成验证，再点「重新读取列表」。Mac 上也可在提示旁点「用 Safari 手动登录智谱清言」。Google 拒绝 Chromium 时，可使用平台下方的文件导入入口，选择 ChatGPT 的导出 ZIP 或 Google Takeout 中 Gemini 的活动 JSON。
+
+网页读取会逐段保存。遇到登录失效时，重新连接原账号，在任务列表点「准备继续」可复用已读正文。如果个别会话无法辨认，报告列出成功数、遗漏的标题和原因。只辨认出用户提问的会话会标注助手回复缺失。点「勾选未读会话」可以单独再试。已成功生成过的报告可在「导出与证据」里点「用同一批对话重新生成本地版」，直接使用原快照，无需再次登录或支付模型费用。
+
+### Chromium 连接
+
+安装可选的浏览器组件后，可在支持的平台使用 Chromium。Google 可能拒绝自动控制的浏览器；Mac 上的 ChatGPT 和 Gemini 用户可选择 Safari 方式，其他系统可在日常浏览器登录 ChatGPT 并导入官方导出。ChatGPT、豆包、DeepSeek 也保留已有凭据方式。各站点的真实账号、地区、组织设置与登录兼容性仍需实际验收。
 
 ```bash
 python3.12 -m venv .venv
@@ -21,15 +32,11 @@ python3.12 -m venv .venv
 .venv/bin/python -m chat_annual serve
 ```
 
-之后打开 http://127.0.0.1:8765 ，选择“打开官方网页登录”。使用已有 Cookie / token 的连接方式不需要浏览器组件。登录成功后 Chromium 会保持打开，会话列表和所选消息继续在同一个浏览器环境读取，不再复制 Cookie 到 Python HTTP 客户端。请在读取完成前保持该窗口打开。若平台验证或接口变化，连接仍可能失败；真实账号兼容性尚待验收。
-
-更新代码后必须重启终端中的服务，仅刷新 Safari 不会重新加载 Python 后端。页面应显示“服务版本 0.9.0”。列表读取失败会保留已登录窗口，可处理官网验证后点击“重新读取列表”，无需再次登录；失败提示会标明读取阶段及平台返回的数字状态码。
-
 0.6.3 修复豆包历史接口的编码声明：`712012002` 已在官网访客环境确认表示“不支持编码类型”，与账号登录失败不同。浏览器和手工凭据路径均改用官网要求的 `application/json; encoding=utf-8`。
 
 连接默认在内存中保留两小时，断开或重启服务后需重连。用户勾选后才开始读取正文，网页自身在官方登录窗口中的正常加载不受此约束。任务快照用于续跑和原文核对，不自动合并到全局档案。断开浏览器连接会停止后续历史读取；已经进入模型分析的任务需在任务列表单独取消。
 
-文件导入和高级同步移入折叠的备用入口；没有模型 key 时选本地统计，有 key 时选全量分析或证据研判。
+文件导入和高级同步移入折叠的备用入口；没有模型 key 时选本地统计，有 key 时可选 AI 分析。
 
 ## 启动中文页面
 
@@ -109,11 +116,11 @@ Windows PowerShell 设置模块路径：`$env:PYTHONPATH="src"`，其余命令�
 | 网页选项 | 命令行 | 处理方式 |
 | --- | --- | --- |
 | 本地分析 | `chat-annual report` | 在本机从所选记录计算统计、识别改稿与选择、摘取原话 |
-| AI 分析 | `chat-annual report --ai` | 向配置的模型发送所选脱敏正文，提取证据、生成观察并复核。调用次数依档案而定 |
+| AI 分析 | `chat-annual report --ai` | 本地统计所有所选消息，只向模型发送脱敏的用户节选，最多一次请求 |
 
 点击任务旁的 **查看报告** 进入独立 HTML。左右方向键、章节菜单和手机横滑都可翻页，下载的 HTML 离线可读。已有任务可直接在新阅读器打开；重新生成可获得新增的改稿、选择与原声采样分析。可直接打开[本地翻页示例](examples/local_recap_demo.html)与[AI 翻页示例（模拟响应）](examples/model_recap_demo.html)。
 
-无 API key 时也能得到本地规则主题、月度主题线索、TF-IDF 相似会话分组、各平台使用对比、长提示词 / 代码 / 列表使用习惯和连续活跃记录。相似分组使用每会话前 8000 字符的用户消息，不是语义模型；它不影响全量消息统计或全量模型内容覆盖。关键词分类可重叠，并不等同于语义聚类；不会将助手建议自动认定为用户已经完成的成就。
+无 API key 时也能得到本地规则主题、月度主题线索、TF-IDF 相似会话分组、各平台使用对比、长提示词 / 代码 / 列表使用习惯和连续活跃记录。相似分组使用每会话前 8000 字符的用户消息，不是语义模型；它不影响全量消息统计。关键词分类可重叠，并不等同于语义聚类；不会将助手建议自动认定为用户已经完成的成就。
 
 支持 OpenAI 兼容 `/chat/completions`、Claude 原生 `/messages`、Gemini 原生 `generateContent`。通过 `--llm-api-format openai|anthropic|gemini` 或 `CHAT_ANNUAL_API_FORMAT` 选择；Base URL 填到版本路径，例如 Claude `https://api.anthropic.com/v1`，Gemini `https://generativelanguage.googleapis.com/v1beta`。模型名按服务商配置填写，不自动推断。原生接口的输出限制可用 `--llm-max-output-tokens` 调整；Claude 版本和 workspace 可用 `CHAT_ANNUAL_API_VERSION`、`CHAT_ANNUAL_WORKSPACE_ID` 配置。
 
@@ -128,7 +135,7 @@ python3.12 -m chat_annual report --ai
 
 模型名称和 Base URL 请以服务商当前配置为准。支持 HTTPS 远程服务，也支持 `http://127.0.0.1:端口/v1` / `http://localhost:端口/v1` 的本机兼容服务；本机模型无需 key。CLI 默认模型文字为中文，可用 `--language en` 切换；本地说明、页面和报告主要栏目为中文。
 
-可以先运行 `chat-annual report --ai --dry-run` 预估调用上限。使用 `--llm-max-requests` 设置预算，`--checkpoint-dir` 指定成功响应的缓存位置。旧命令和旧任务沿用创建时的正文发送范围。
+可以先运行 `chat-annual report --ai --dry-run` 预估调用上限。输入说明和节选总共最多 12,000 字符，可用 `--llm-max-chars` 调低。输出最多 2,400 token，可用 `--llm-max-output-tokens` 调低，`--checkpoint-dir` 指定成功响应的缓存位置。旧命令和旧任务沿用创建时的正文发送范围。
 
 ## 证据研判与质量评估
 
@@ -137,10 +144,11 @@ python3.12 -m chat_annual report --ai
 ```bash
 PYTHONPATH=src python3.12 -m chat_annual report --ai \
   --format json --output annual-report.json
-PYTHONPATH=src python3.12 -m chat_annual evaluate --report annual-report.json --input .chat-annual/messages.jsonl
 ```
 
-流程为原文事实候选提取 → 精确引文匹配 → 七维分析 → 复核并过滤不支持的结论。区分观察与推断、讨论与用户自述完成，显示证据不足、反证与行动验收方式。可设置单独的复核模型及 key；主 key 不会自动转发至另一服务。提取、综合和复核均支持检查点。
+新建 AI 分析按会话分配节选空间，优先考虑有判断、修正或结果的用户原话。跨会话主线需要两段不同对话的引文，时间变化需要不同日期。读者可以展开依据，查看其他可能的解释和下一步如何检验。报告列出实际请求数与服务商返回的输入、输出 token。相同材料、模型和生成参数可在本机复用成功解读；工作台缓存保存在 `jobs/ai-cache/`，可能含有敏感节选。通过 DeepSeek 官方 OpenAI 格式接口生成新报告时，项目使用非思考模式，将输出额度留给报告正文。[DeepSeek 思考模式说明](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)
+
+旧版七维任务继续使用原算法和原预算。
 
 **目前没有证据证明质量已超过专业分析师。** 本版本把质量目标转化为可检查协议，并提供来源复验、人工标注样本和盲评标准；引文存在、模型复核通过、单元测试通过均不能代替真实语义质量评估。方法、选择限制与评估步骤见 [分析协议](docs/ANALYSIS_PROTOCOL.md)。
 
@@ -180,7 +188,7 @@ python3.12 -m chat_annual sync --provider deepseek --conversation-id your-sessio
 - 原始正文默认只在本机存储。模型正文发送必须明确启用内容模式。
 - 脱敏处理邮箱、URL、明显 key / token / 密码字段和长标识串，可能误删文本，也可能遗漏姓名、地址等敏感内容。
 - 本地报告可能包含原始标题、关键词和文件路径；分享前自行检查。
-- 带时区的时间转成 UTC；无时区按原值处理。缺少时间的消息计入总量，但年份筛选会排除它们。token 数量仅按字符数 / 4 粗估，尤其不适合作为中文计费依据。
+- 带时区的时间转成 UTC；无时区按原值处理。缺少时间的消息计入总量，但年份筛选会排除它们。档案规模的 token 估算按字符数 / 4 计算。新 AI 报告单列服务商返回的实际输入和输出用量；未提供的数值显示为“未返回”。
 - 请勿把个人档案、密钥或报告提交到 Git。
 
 ## 开发与后续工作
@@ -197,4 +205,4 @@ PYTHONPATH=src python3.12 -m unittest discover -s tests -v
 
 ## 年度回顾设计参考
 
-翻页阅读、原声采样和对话纪念票参考了 [Your Year with ChatGPT 的逐页实录](https://www.tonyreviewsthings.com/your-year-with-chatgpt-recap/)；回访与常聊话题的设计参考了 [B 站 2025 年度报告体验](https://sspai.com/post/104890)。报告里的日期、数字和引文均取自本次输入，示例页使用虚构记录。
+ChatGPT 2025 的实拍把跨对话主题、年度用法和个人图像分别呈现。B 站用户的年报则能把午间常看的 UP 主和入秋后突然密集的兴趣放回具体时间。这个项目借鉴了两种做法：先回答「我怎样使用 AI」，再给出能解释这个判断的跨会话例子和适用范围。报告里的日期、数字和引文均取自本次输入，示例页使用虚构记录。[ChatGPT 2025 逐页实拍](https://www.tonyreviewsthings.com/your-year-with-chatgpt-recap/) · [B 站 2025 年报用户实录](https://www.bilibili.com/video/BV17Sq9BuEc8/)

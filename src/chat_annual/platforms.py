@@ -1,5 +1,7 @@
 """Capability catalogue, not a promise that every website exposes a history API."""
 from dataclasses import dataclass, asdict
+import sys
+from .site_reader import SITES
 from urllib.parse import urlsplit
 
 
@@ -31,7 +33,7 @@ PLATFORMS = [
     Platform('qwen','通义 / Qwen',('chat.qwen.ai','www.qianwen.com','tongyi.aliyun.com')),
     Platform('glm','智谱清言 / GLM',('chatglm.cn','chat.z.ai')),
     Platform('yuanbao','腾讯元宝',('yuanbao.tencent.com',)),
-    Platform('wenxin','文小言 / 文心一言',('yiyan.baidu.com','wenxiaoyan.com')),
+    Platform('wenxin','文小言 / 文心一言',('wenxin.baidu.com','chat.baidu.com','yiyan.baidu.com','wenxiaoyan.com')),
     Platform('spark','讯飞星火',('xinghuo.xfyun.cn',)),
     Platform('minimax','MiniMax / 海螺',('chat.minimax.io','hailuoai.com')),
     Platform('mistral','Mistral Le Chat',('chat.mistral.ai',)),
@@ -53,7 +55,13 @@ PLATFORMS = [
 
 
 def platform_catalog():
-    return [{**asdict(p), 'browser_capture': '用户触发的当前页 DOM 捕获；选择器需核对',
+    return [{**asdict(p), 'login_url':SITES[p.id][0] if p.id in SITES else None,
+             'preferred_method': 'safari' if sys.platform == 'darwin' and p.id in {'gemini', 'chatgpt'} else 'browser',
+             'manual_safari': sys.platform == 'darwin' and p.id == 'glm',
+             'connection_methods': (['browser'] if p.id in SITES or p.credential_sync else [])
+                                  + (['credential'] if p.credential_sync else [])
+                                  + (['safari'] if p.id in {'chatgpt','gemini'} and sys.platform=='darwin' else []),
+             'browser_capture': '用户触发的当前页 DOM 捕获；选择器需核对',
              'universal_import': ['generic-json','markdown','csv','mapped-json']}
             for p in PLATFORMS]
 

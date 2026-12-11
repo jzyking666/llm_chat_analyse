@@ -9,6 +9,9 @@ def audit_evidence(messages, insights):
     ledger=insights.get('evidence_ledger',[])
     index=insights.get('evidence_index',{})
     checks=valid=0; issues=[]
+    if insights.get('coverage', {}).get('mode') == 'ai':
+        ledger = [{'evidence':[{'ref':e.get('ref'), 'quote':e.get('text'), 'role':'user'}
+                               for e in f.get('evidence',[])]} for f in insights.get('editorial',{}).get('findings',[])]
     for fact in ledger:
         for citation in fact.get('evidence',[]):
             checks+=1; ref=citation.get('ref','')
@@ -47,6 +50,13 @@ def evaluate_report(report, messages=None, gold=None):
     result={'findings_without_unique_supporting_review':invalid_review,'findings':len(findings),'findings_with_invalid_fact_links':invalid_links,
             'dimensions_with_findings':sum(bool(s.get('findings')) for s in sections),
             'semantic_review':'模型辅助复核，需要人工抽查；此处不生成专业水平总分。'}
+    if insights.get('coverage',{}).get('mode') == 'ai':
+        findings = insights.get('editorial',{}).get('findings',[])
+        text = '\n'.join(f['body'] for f in findings)
+        invalid_links = sum(not f.get('evidence') or any(e.get('ref') not in insights.get('evidence_index',{})
+                            for e in f['evidence']) for f in findings)
+        result = {'findings':len(findings), 'dimensions_with_findings':len({f.get('lens') for f in findings}),
+                  'findings_with_invalid_fact_links':invalid_links, 'semantic_review':'仅本地引文校验；模型解读需要读者判断。'}
     if messages is not None:
         result['evidence']=audit_evidence(messages,insights)
     assertions=[]

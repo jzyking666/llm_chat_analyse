@@ -6,6 +6,7 @@ import re
 from .models import parse_datetime
 from .local_insights import topic_matches
 from .llm import redact_sensitive_text
+from .portrait import conversation_portrait
 
 
 def select_stories(messages):
@@ -136,6 +137,55 @@ def select_stories(messages):
     return chosen
 
 
+def recurring_intents(messages):
+    """Surface a repeated way of working only when it spans independent threads."""
+    from .annual_recap import INTENTS
+    interpretations = {
+        '理解与学习': ('你把答案往回追了一步', '这些提问要的是解释或原理。知道答案之后，仍有一个问题值得回答：它为什么成立？'),
+        '比较与决策': ('把选项放到同一张桌上', '这些问题都给答案加了一道工序：列出备选，再说明各自要付出的代价。对话在这里充当了比较方案的草稿纸。'),
+        '排查与修正': ('问题是怎样暴露出来的？', '报错、失败或修复反复成为话题。在这些记录里，你给 AI 的任务很具体：帮忙定位哪一步出了问题。'),
+        '制作与表达': ('你也把聊天框当作草稿本', '写作、翻译或实现的要求在不同对话里重现。你需要的回答有一个共同点：它要成为可以接着修改的东西。'),
+        '迭代与追问': ('第一版只是起点', '继续、补细节或再举例的要求，出现在不止一段对话里。拿到第一版回答之后，你还会把它带进下一轮。'),
+    }
+    hits = defaultdict(list)
+    threads = set()
+    for index, message in enumerate(messages,1):
+        if message.role != 'user' or message.metadata.get('role_inferred') or not message.content.strip():
+            continue
+        thread = (message.platform, message.conversation_id)
+        threads.add(thread)
+        for intent, pattern in INTENTS.items():
+            if re.search(pattern,message.content,re.I):
+                hits[intent].append((thread,index,message))
+    candidates = []
+    for intent, matches in hits.items():
+        examples = {}
+        for thread,index,message in matches:
+            examples.setdefault(thread,(index,message))
+        if len(examples)<2 or len(matches)<3:
+            continue
+        title, interpretation = interpretations[intent]
+        thread_counts = Counter(thread for thread, _, _ in matches)
+        dominant, n = thread_counts.most_common(1)[0]
+        contexts = list(dict.fromkeys(redact_sensitive_text(m.title)[:40] for _,m in examples.values() if m.title))
+        if contexts:
+            if n * 3 >= 2 * len(matches) and examples[dominant][1].title:
+                main = redact_sensitive_text(examples[dominant][1].title)[:40]
+                interpretation += f'这条线索最集中在「{main}」：{len(matches)} 次命中里有 {n} 次来自这里。'
+            elif len(contexts) >= 2:
+                interpretation += f'从「{contexts[0]}」到「{contexts[1]}」，都能找到这种问法。'
+        evidence = [{'ref':f'm{i}','text':redact_sensitive_text(m.content)[:160],
+                     'title':redact_sensitive_text(m.title or '未命名会话')[:80],
+                     'platform':redact_sensitive_text(m.platform)[:60],'date':m.created_at}
+                    for i,m in list(examples.values())[:3]]
+        candidates.append((len(examples),len(matches),{
+            'kind':'signature','title':title,'body':interpretation,
+            'metric':f'{len(examples)} / {len(threads)}','metric_label':'段会话中出现',
+            'caveat':f'共 {len(matches)} 条用户发言命中「{intent}」词语规则。仅描述所选记录中的提问方式。','evidence':evidence}))
+    candidates.sort(key=lambda row:row[:2],reverse=True)
+    return [row[2] for row in candidates[:2]]
+
+
 def assemble_editorial(messages,analysis,insights,mode):
     if mode!='local':insights['model_evidence_refs']=list(insights.get('evidence_refs',[]))
     if 'annual_recap' not in insights:
@@ -145,15 +195,17 @@ def assemble_editorial(messages,analysis,insights,mode):
         insights['recommendations']=insights['annual_recap']['actions']
     stories=select_stories(messages)
     # Audited findings take precedence; raw discarded drafts never enter stories.
-    findings=[]
+    findings=insights.pop('synthesis', []) if mode=='ai' else []
     if mode=='professional':
         ledger={f['id']:f for f in insights.get('evidence_ledger',[])}
         for section in insights.get('professional_sections',[]):
             for finding in section['findings'][:1]:
                 evidence=[e for fid in finding['fact_ids'] for e in ledger.get(fid,{}).get('evidence',[])]
-                findings.append({'kind':'reviewed','title':finding.get('headline') or section['title'],'body':finding['statement'],
+                sources = {e.get('conversation') for e in evidence if e.get('conversation')}
+                findings.append({'kind':'reviewed','conversation_count':len(sources),'title':finding.get('headline') or section['title'],'body':finding['statement'],
                     'evidence':[{'ref':e['ref'],'text':e['quote'],'platform':e['platform'],'date':e['date'],'title':'原文证据'} for e in evidence[:3]],
                     'caveat':finding.get('caveat') or section['limitation'],'metric':'','metric_label':'模型分析 · 已复核'})
+        findings.sort(key=lambda f:f['conversation_count'],reverse=True)
     elif mode=='full':
         for item in insights.get('deep_dive',[])[:4]:
             refs=item.get('evidence_refs',[])
@@ -162,15 +214,18 @@ def assemble_editorial(messages,analysis,insights,mode):
                     'evidence':[{'ref':r,'text':'','platform':'','date':None,'title':'来源索引'} for r in refs[:3]],
                     'caveat':item.get('limitations') or '模型推断，引用存在不等于结论已经过语义复核。','metric':'','metric_label':'模型解读 · 待核对'})
     keepsake = conversation_keepsake(messages)
-    insights['editorial']={'version':2,'stories':stories,'findings':findings,'keepsake':keepsake,
+    signatures = recurring_intents(messages)
+    portrait = conversation_portrait(messages)
+    insights['editorial']={'version':4,'portrait':portrait,'signatures':signatures,'stories':stories,'findings':findings,'keepsake':keepsake,
         'note':'先筛选可计算的事件，再组织叙述；本地观察和模型解读分别标注。'}
-    refs=list(dict.fromkeys(insights.get('evidence_refs',[])+insights['annual_recap'].get('evidence_refs',[])+[e['ref'] for s in stories for e in s['evidence']]+[e['ref'] for e in keepsake]))
+    observations = ([portrait] if portrait else []) + signatures + stories
+    refs=list(dict.fromkeys(insights.get('evidence_refs',[])+insights['annual_recap'].get('evidence_refs',[])+[e['ref'] for s in observations for e in s['evidence']]+[e['ref'] for e in keepsake]))
     insights['evidence_refs']=refs
     if mode=='local':
-        lead=stories[0] if stories else None
+        lead=next(iter(observations),None)
         insights['year_title']=lead['title'] if lead else '这段记录，值得慢慢翻'
         insights['tagline']='你的问题、回访，以及那些没有停在第一问的对话。'
-        insights['narrative_summary']=(' '.join(s['body'] for s in stories[:2]) if stories else '当前没有明确的用户消息，先保留用量统计，不生成个人故事。')
+        insights['narrative_summary']=lead['body'] if lead else '当前没有明确的用户消息，先保留用量统计，不生成个人故事。'
         insights['surprising_patterns']=[s['body'] for s in stories[:3]]
         insights['share_card'].update(headline=insights['year_title'],subhead='基于所选记录的本地回顾')
     return insights

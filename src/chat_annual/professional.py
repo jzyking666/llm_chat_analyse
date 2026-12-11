@@ -19,7 +19,7 @@ DIMENSIONS = {
     'prompting': '提问和协作方式', 'decisions': '决策与问题解决',
     'friction': '反复出现的障碍与未解决问题', 'platforms': '跨平台使用与时间变化',
 }
-VERSION = 'evidence-review-v3'
+VERSION = 'evidence-review-v4'
 
 
 def professional_plan(messages, max_chars=12000):
@@ -183,7 +183,10 @@ def generate_professional_insights(analysis,messages,config,*,max_chars=12000,ma
             'Actions are future suggestions, not findings. Cite provided fact IDs only. '
             'For each finding prefer a concrete subject, observable behavior, and a meaningful implication. '
             'Write a short, memorable headline that names an object or dilemma from these facts. '
-            'Tell the scene in the second person. When quotes support it, show what changed between two requests. '
+            'Lead with the insight, not a recap of messages. Identify the criterion the user applies, '
+            'a recurring trade-off or how their way of framing a task changes. If this pattern spans '
+            'threads, cite facts from at least two distinct conversations and describe its limits. '
+            'If evidence covers only one thread, keep the finding specific to that thread. '
             'Look for the task the user kept returning to, a documented revision, or a tension between goals '
             'and attempts. Use a conversational, quietly playful voice, never generic praise. '
             'An action should be a small experiment with a measurable check, not "keep learning". '

@@ -4,6 +4,7 @@ import importlib.util
 import re
 import tempfile
 import threading
+import sys
 import time
 from unittest.mock import patch
 from chat_annual.models import Conversation
@@ -57,7 +58,7 @@ class WebAppTests(unittest.TestCase):
 
     def test_runtime_reports_loaded_backend_and_retry_requires_live_failed_browser(self):
         runtime=self.get('/api/runtime')
-        self.assertEqual(runtime['version'],'0.9.0')
+        self.assertEqual(runtime['version'],'0.13.0')
         self.assertEqual(runtime['browser_history_protocol'],5)
         self.assertNotIn('credential',json.dumps(runtime))
         with patch('chat_annual.connections.open_browser_session') as login,patch(
@@ -89,8 +90,18 @@ class WebAppTests(unittest.TestCase):
             try:
                 page=browser.new_page()
                 page.goto(self.base)
-                expect(page.locator('#runtimeStatus')).to_have_text('服务版本 0.9.0')
+                expect(page.locator('#runtimeStatus')).to_have_text('服务版本 0.13.0')
+                for provider in ['kimi','qwen','glm','wenxin','claude','gemini','grok']:
+                    page.locator('#accountProvider').select_option(provider)
+                    methods=page.locator('#connectMethod option').evaluate_all('nodes=>nodes.map(n=>n.value)')
+                    self.assertEqual(methods,['browser','safari'] if provider=='gemini' and sys.platform=='darwin' else ['browser'])
+                    self.assertNotIn('credential',methods)
+                    if provider=='gemini':
+                        expect(page.locator('#exportGuide')).to_have_attribute('href','https://takeout.google.com/')
+                        expect(page.locator('#connectMethod')).to_have_value('safari' if sys.platform=='darwin' else 'browser')
                 page.locator('#accountProvider').select_option('chatgpt')
+                if sys.platform=='darwin':
+                    expect(page.locator('#connectMethod')).to_have_value('safari')
                 expect(page.locator('#chatgptLoginHelp')).to_be_visible()
                 page.locator('#openFileImport').click()
                 self.assertTrue(page.locator('#fileImportPanel').evaluate('(node)=>node.open'))
@@ -141,7 +152,7 @@ class WebAppTests(unittest.TestCase):
                 page = browser.new_page(viewport={'width':390,'height':844}, has_touch=True)
                 page.goto(self.base)
                 self.assertEqual(page.locator('#mode option').count(), 2)
-                page.locator('#mode').select_option('professional')
+                page.locator('#mode').select_option('ai')
                 expect(page.locator('#consent')).to_be_visible()
                 page.locator('#mode').select_option('local')
                 expect(page.locator('#api_key')).to_be_hidden()
@@ -212,6 +223,33 @@ class WebAppTests(unittest.TestCase):
         self.assertGreater(result['messages'],0)
         plan=self.post('/api/plan',{'mode':'professional'})
         self.assertGreaterEqual(plan['requests'],15)
+
+    def test_bounded_web_job_plan_report_and_shared_cache(self):
+        from test_ai_recap import finding
+        with self.server.jobs.store_lock:
+            from chat_annual.store import save_messages
+            from chat_annual.models import Message
+            save_messages([Message('one','user','先做离线验证'),Message('two','user','需要先验证价格')], self.store)
+        plan=self.post('/api/plan',{'mode':'ai'})
+        self.assertEqual((plan['requests'],plan['sampled_threads'],plan['output_limit']), (1,2,2400))
+        answer=finding([{'ref':'m1','quote':'离线验证'},{'ref':'m2','quote':'验证价格'}])
+        response={'choices':[{'message':{'content':json.dumps({'findings':[answer]})}}], 'usage':{'prompt_tokens':100,'completion_tokens':80}}
+        with patch('chat_annual.ai_recap._chat_completion', return_value=response) as model:
+            for expected in [1,0]:
+                job=self.post('/api/analysis-jobs',{'mode':'ai','consent':True,'model':'offline-test',
+                    'base_url':'https://example.invalid','api_key':'fake'})
+                self.assertEqual(self.finish_job(job)['state'],'completed')
+                result=self.get('/api/jobs/'+job['id']+'/result')
+                self.assertEqual(result['report']['insights']['coverage']['requests'],expected)
+                self.assertIn(answer['body'],result['html'])
+                self.assertIn(answer['experiment'],result['html'])
+                self.assertIn('实际请求 '+str(expected)+' 次',result['html'])
+            local=self.post('/api/jobs/'+job['id']+'/rebuild-local',{})
+            self.assertEqual(self.finish_job(local)['state'],'completed')
+            regenerated=self.get('/api/jobs/'+local['id']+'/result')['report']
+            self.assertEqual(regenerated['insights']['coverage']['mode'],'local')
+            self.assertEqual(regenerated['analysis']['total_messages'],result['report']['analysis']['total_messages'])
+            model.assert_called_once()
 
     def test_professional_background_report_with_source_evidence_and_reviewer(self):
         from test_professional import analyst
@@ -296,7 +334,7 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(self.store.read_bytes() if self.store.exists() else None, before)
 
     def test_content_sharing_requires_consent(self):
-        for mode in ['sample', 'full', 'professional']:
+        for mode in ['ai', 'sample', 'full', 'professional']:
             with self.assertRaises(urllib.error.HTTPError) as exc:
                 self.post('/api/analyze', {'mode': mode})
             self.assertEqual(exc.exception.code, 400)

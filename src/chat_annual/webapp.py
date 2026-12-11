@@ -23,6 +23,7 @@ from .jobs import JobManager
 from .sync import SyncOptions
 from .platforms import PLATFORMS, platform_catalog
 from .professional import professional_plan
+from .ai_recap import ai_plan
 from .capture_bundle import extension_zip
 from .connectors.mapped_json import import_mapped_json
 from .connections import AccountConnections
@@ -119,7 +120,7 @@ def make_server(store_path, port=8765):
                         result = jobs.get(parts[2])
                     elif len(parts) == 4 and parts[3] == 'result':
                         result = jobs.result(parts[2])
-                        if 'report' in result and 'id="player"' not in result.get('html', ''):
+                        if 'report' in result:
                             saved = result['report']
                             result['html'] = render_html_report(saved['analysis'], saved['insights'])
                     elif len(parts) == 5 and parts[3] == 'evidence':
@@ -146,7 +147,7 @@ def make_server(store_path, port=8765):
             elif self.path == '/browser-extension.zip':
                 self.send(200, extension_zip(), 'application/zip')
             elif self.path == '/api/runtime':
-                self.send(200,json.dumps({'version':__version__,'browser_history_protocol':5,'report_reader':1}))
+                self.send(200,json.dumps({'version':__version__,'browser_history_protocol':5,'report_reader':1,'website_reader':3,'bounded_ai':1}))
             elif self.path == '/api/status':
                 with lock:
                     messages = read_messages_jsonl(store) if store.exists() else []
@@ -208,18 +209,22 @@ def make_server(store_path, port=8765):
                         raise ValueError('Unknown job route')
                     if parts[3] == 'cancel':
                         result = jobs.cancel(parts[2])
+                    elif parts[3] == 'rebuild-local':
+                        result = jobs.rebuild_local(parts[2])
                     elif parts[3] == 'resume':
                         job = jobs.get(parts[2])
-                        if job['kind'] == 'analysis' and job['parameters'].get('mode') in {'sample', 'full', 'professional'} and data.get('consent') is not True:
+                        if job['kind'] == 'analysis' and job['parameters'].get('mode') in {'ai', 'sample', 'full', 'professional'} and data.get('consent') is not True:
                             raise ValueError('续跑仍需明确同意发送正文')
                         credential,query=data.get('credential'),data.get('query')
                         transport=None
                         source=job['parameters'].get('account_source')
                         if source and not (jobs.path(parts[2])/'input.jsonl').exists():
-                            selection=accounts.selected(data.get('connection_id'),[s['id'] for s in source['sessions']])
-                            if selection['provider']!=source['provider']: raise ValueError('请连接原平台账号')
-                            credential,query=selection['credential'],selection['query']
-                            transport=selection.get('transport')
+                            pending = jobs.pending_sessions(parts[2], source)
+                            if pending:
+                                selection=accounts.selected(data.get('connection_id'),[s['id'] for s in pending])
+                                if selection['provider']!=source['provider']: raise ValueError('请连接原平台账号')
+                                credential,query=selection['credential'],selection['query']
+                                transport=selection.get('transport')
                         result = jobs.resume(parts[2], credential=credential, query=query, transport=transport, review_config=reviewer_from_data(data),
                             config=LlmConfig(api_key=data.get('api_key'), base_url=data.get('base_url'), model=data.get('model'),
                                 api_format=data.get('api_format','openai'), max_output_tokens=int(data.get('max_output_tokens',8192)),
@@ -232,10 +237,13 @@ def make_server(store_path, port=8765):
                     year = int(data['year']) if data.get('year') else None
                     max_chars = int(data.get('max_chars', 12000))
                     if self.path == '/api/plan':
-                        result = (professional_plan if data.get('mode') == 'professional' else full_analysis_plan)(select_messages(messages, year), max_chars)
+                        if data.get('mode') == 'ai':
+                            result = ai_plan(select_messages(messages, year), max_chars, int(data.get('max_output_tokens',2400)))
+                        else:
+                            result = (professional_plan if data.get('mode') == 'professional' else full_analysis_plan)(select_messages(messages, year), max_chars)
                     else:
                         mode = data.get('mode', 'local')
-                        if mode in {'sample', 'full', 'professional'} and data.get('consent') is not True:
+                        if mode in {'ai', 'sample', 'full', 'professional'} and data.get('consent') is not True:
                             raise ValueError('发送聊天正文需要明确勾选同意')
                         # No environment fallback in the UI: the destination shown is the destination used.
                         config = LlmConfig(api_key=data.get('api_key'), base_url=data.get('base_url'), model=data.get('model'),

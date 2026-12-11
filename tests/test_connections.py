@@ -10,6 +10,7 @@ from chat_annual.connections import AccountConnections
 from chat_annual.jobs import JobManager
 from chat_annual.llm import LlmConfig
 from chat_annual.models import Conversation
+from chat_annual.site_reader import WaitingForVerification
 from chat_annual.browser_login import captured_login
 from chat_annual.sync.providers import sync_history, SyncOptions
 
@@ -35,6 +36,27 @@ class ConnectionTests(unittest.TestCase):
         sessions,summary=sync_history('doubao','cookie',transport=transport,list_only=True,options=SyncOptions(request_interval=0))
         self.assertEqual([s['id'] for s in sessions],['a','b'])
         self.assertEqual(transport.paths,['/im/chain/recent_conv'])
+
+    def test_verification_pauses_until_user_requests_the_same_window_again(self):
+        manager=AccountConnections()
+        try:
+            with patch('chat_annual.connections.open_website') as opened:
+                reader=opened.return_value
+                reader.stopped.is_set.return_value=False
+                reader.list.side_effect=[WaitingForVerification('请手动完成访问验证。'),
+                                         ([{'id':'one','title':'已登录后的会话'}],{})]
+                cid=manager.connect('glm',method='browser')['id']
+                waiting=self.wait(manager,cid)
+                self.assertEqual(waiting['state'],'awaiting_verification')
+                self.assertTrue(waiting['can_retry'])
+                self.assertEqual(reader.list.call_count,1)
+                with self.assertRaises(ValueError): manager.selected(cid,['one'])
+                manager.retry(cid)
+                self.assertEqual(self.wait(manager,cid)['state'],'ready')
+                self.assertEqual(opened.call_count,1)
+                self.assertEqual(manager.selected(cid,['one'])['provider'],'glm')
+        finally:
+            manager.close()
 
     def test_incomplete_listing_is_selectable_with_visible_warning(self):
         manager=AccountConnections()
